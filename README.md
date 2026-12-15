@@ -1,3 +1,14 @@
+---
+title: Thai PM2.5 AI Analyst
+emoji: 🌫️
+colorFrom: green
+colorTo: gray
+sdk: docker
+app_port: 7860
+pinned: false
+short_description: Ask about Thailand's PM2.5 in Thai or English
+---
+
 # Thai PM2.5 AI Analyst
 
 A dashboard and an AI analyst that answers questions about air quality in Thailand, in Thai or
