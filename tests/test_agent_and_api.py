@@ -105,6 +105,7 @@ def test_malformed_tool_args_go_back_as_error(snapshot, knowledge):
 def client(snapshot, monkeypatch):
     monkeypatch.setattr(main, "get_snapshot", lambda: snapshot)
     main.limiter.hits.clear()
+    main.server_ip_limiter.hits.clear()
     return TestClient(main.app)
 
 
@@ -153,3 +154,18 @@ def test_custom_base_url_blocked_by_default():
     from app.llm import make_provider
     with pytest.raises(LLMError):
         make_provider("custom", api_key="k", model="m", base_url="http://169.254.169.254/")
+
+
+def test_server_key_daily_quota(client, monkeypatch):
+    monkeypatch.setattr(main, "make_provider", lambda *a, **k: FakeProvider([final("x")]))
+    import dataclasses
+    monkeypatch.setattr(main, "settings", dataclasses.replace(main.settings, server_provider="gemini"))
+    monkeypatch.setattr(main, "server_quota", main.DailyQuota(2))
+    body = {"question": "hi", "provider": "gemini"}
+    assert client.post("/api/chat", json=body).status_code == 200
+    assert client.post("/api/chat", json=body).status_code == 200
+    r = client.post("/api/chat", json=body)
+    assert r.status_code == 429 and "API key" in r.json()["detail"]
+    # a visitor's own key is not counted against the server quota
+    assert client.post("/api/chat", json=body, headers={"X-LLM-Key": "own-key"}).status_code == 200
+    assert client.get("/api/config").json()["server_remaining_today"] == 0

@@ -1,7 +1,8 @@
 # Thai PM2.5 AI Analyst
 
-**Live demo: https://pm25-ai-analyst.onrender.com** · bring your own free [Gemini key](https://aistudio.google.com/apikey)
-or a Claude key (click the settings icon). Free hosting sleeps when idle: the first load can take about a minute.
+**Live demo: https://pm25-ai-analyst.onrender.com** · ask right away on a capped free-tier trial, or paste your own
+[Gemini](https://aistudio.google.com/apikey) or Claude key in settings. Free hosting sleeps when idle: the first load can
+take about a minute.
 
 [![CI](https://github.com/stampnapat/pm25-ai-analyst/actions/workflows/ci.yml/badge.svg)](https://github.com/stampnapat/pm25-ai-analyst/actions/workflows/ci.yml)
 [![Refresh snapshot](https://github.com/stampnapat/pm25-ai-analyst/actions/workflows/refresh-snapshot.yml/badge.svg)](https://github.com/stampnapat/pm25-ai-analyst/actions/workflows/refresh-snapshot.yml)
@@ -33,7 +34,7 @@ an hourly Databricks pipeline (Air4Thai API → Bronze → Silver → Gold, SCD2
 | "Why" and "what should I do" | `get_weather` (wind, boundary-layer height, rain) + RAG over curated PCD and WHO notes, with citations. |
 | Forecast | CAMS model forecast via Open-Meteo, always labelled as a model estimate. |
 | AI daily brief | Same agent, fixed instruction, scheduled; numbers still come from SQL. |
-| Bring your own key | Claude or Gemini (free tier). The server has no key of its own, so a public demo costs nothing. |
+| Free trial + bring your own key | Visitors without a key use a Gemini free-tier key (no billing behind it) capped at 150 questions/day and 10/hour per IP; with their own Claude or Gemini key there is no cap and they pick the model. |
 
 ## Tech stack
 
@@ -136,7 +137,7 @@ uv sync
 make snapshot          # needs Databricks access (~/.databrickscfg); or copy a snapshot.duckdb into data/
 cp .env.example .env   # add GEMINI_API_KEY (free) to skip pasting a key in the browser
 make dev               # http://localhost:8000 (PORT=8010 make dev if 8000 is taken)
-make test              # 60 tests, no network or API key needed
+make test              # 61 tests, no network or API key needed
 ```
 
 ## Deploy (free)
@@ -147,7 +148,10 @@ make test              # 60 tests, no network or API key needed
 2. On [Render](https://render.com): **New → Web Service** → pick this repo → runtime Docker → instance
    type **Free** (or **New → Blueprint**, which reads `render.yaml`). It redeploys on every push to `main`.
 3. The container downloads the snapshot on start and every 30 minutes (`PM25_SNAPSHOT_URL`), so data
-   stays fresh without a redeploy. The server holds no LLM key; visitors bring their own.
+   stays fresh without a redeploy.
+4. Optional free trial: set `PM25_SERVER_PROVIDER=gemini`, `PM25_SERVER_MODEL=gemini-3.5-flash-lite` and
+   `GEMINI_API_KEY` (a key from a Google project **without billing**, so it can never cost money) in the
+   service's environment. `PM25_SERVER_DAILY_LIMIT` (default 150) and `PM25_SERVER_IP_LIMIT` (10/hour) cap it.
 
 The free plan sleeps after ~15 idle minutes; the first visit then takes about a minute.
 
@@ -168,7 +172,7 @@ app/
 knowledge/           curated PCD / WHO / haze notes used for RAG
 scripts/             export_snapshot.py, daily_brief.py
 evals/               questions.yaml, run_eval.py
-tests/               synthetic snapshot fixture, 60 tests
+tests/               synthetic snapshot fixture, 61 tests
 docs/DESIGN.md       design decisions and trade-offs
 docs/eval/           latest eval report
 docs/ui-mockup.html  original UI design the front end was built from

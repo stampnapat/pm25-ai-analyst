@@ -6,7 +6,6 @@ Run locally:  uv run uvicorn app.main:app --reload
 from __future__ import annotations
 
 import json
-import os
 import threading
 import time
 from collections import defaultdict, deque
@@ -72,7 +71,32 @@ class RateLimiter:
             return True
 
 
+class DailyQuota:
+    """Questions answered with the server's own key today (Bangkok date). Resets on restart, which is
+    fine: the provider's free-tier quota is the hard limit and there is no billing behind the key."""
+
+    def __init__(self, limit: int):
+        self.limit, self.day, self.used = limit, "", 0
+        self.lock = threading.Lock()
+
+    def take(self) -> bool:
+        today = time.strftime("%Y-%m-%d", time.gmtime(time.time() + 7 * 3600))
+        with self.lock:
+            if today != self.day:
+                self.day, self.used = today, 0
+            if self.used >= self.limit:
+                return False
+            self.used += 1
+            return True
+
+    def remaining(self) -> int:
+        today = time.strftime("%Y-%m-%d", time.gmtime(time.time() + 7 * 3600))
+        return self.limit if today != self.day else max(0, self.limit - self.used)
+
+
 limiter = RateLimiter(settings.rate_limit_requests, settings.rate_limit_window_s)
+server_ip_limiter = RateLimiter(settings.server_ip_limit, 3600)
+server_quota = DailyQuota(settings.server_daily_limit)
 
 
 def client_ip(request: Request) -> str:
@@ -102,6 +126,8 @@ def config() -> dict[str, Any]:
     return {
         "providers": [{"id": k, **v} for k, v in PROVIDERS.items()],
         "server_key_provider": settings.server_provider if server_key else None,
+        "server_model": settings.server_model if server_key else None,
+        "server_remaining_today": server_quota.remaining() if server_key else 0,
         "limits": {"requests": settings.rate_limit_requests, "window_s": settings.rate_limit_window_s},
     }
 
@@ -143,17 +169,21 @@ def chat(req: ChatRequest, request: Request, x_llm_key: str | None = Header(defa
         raise HTTPException(429, "ถามถี่เกินไป ลองใหม่ในอีกไม่กี่นาที (rate limit)")
 
     api_key = (x_llm_key or "").strip() or None
+    model = req.model
     if api_key is None:
-        # Server-side key only for local dev / evals, and only for the configured provider.
+        # The server's own key: only for the configured provider and model, within the free quota.
         if settings.server_provider != req.provider:
             raise HTTPException(400, "กรุณาใส่ API key ของคุณในหน้าตั้งค่า (bring your own key)")
-        if req.provider == "anthropic" and not os.environ.get("ANTHROPIC_API_KEY"):
-            api_key = None  # SDK falls back to an `ant auth login` profile
+        if not server_ip_limiter.allow(client_ip(request)):
+            raise HTTPException(429, "ใช้คำถามทดลองครบโควตาต่อชั่วโมงแล้ว ใส่ API key ของคุณเองในหน้าตั้งค่าเพื่อถามต่อ")
+        if not server_quota.take():
+            raise HTTPException(429, "คำถามทดลองของวันนี้หมดแล้ว ใส่ API key ของคุณเอง (Gemini ขอได้ฟรี) ในหน้าตั้งค่าเพื่อถามต่อ")
+        model = settings.server_model
     if req.provider not in PROVIDERS:
         raise HTTPException(400, "Unknown provider")
 
     try:
-        provider = make_provider(req.provider, api_key=api_key, model=req.model or settings.server_model)
+        provider = make_provider(req.provider, api_key=api_key, model=model)
     except LLMError as e:
         raise HTTPException(400, e.user_message) from e
 

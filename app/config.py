@@ -27,10 +27,12 @@ class Settings:
     rate_limit_requests: int = int(os.environ.get("PM25_RATE_LIMIT", "20"))
     rate_limit_window_s: int = 600
 
-    # Optional server-side key, used only when the visitor does not bring one
-    # (local development and the eval runner). Never required for the live demo.
+    # Optional server-side key, used only when the visitor does not bring one. On the live demo this is
+    # a free-tier Gemini key (no billing), capped per day and per IP so one visitor cannot use it all.
     server_provider: str | None = os.environ.get("PM25_SERVER_PROVIDER")
     server_model: str | None = os.environ.get("PM25_SERVER_MODEL")
+    server_daily_limit: int = int(os.environ.get("PM25_SERVER_DAILY_LIMIT", "150"))
+    server_ip_limit: int = int(os.environ.get("PM25_SERVER_IP_LIMIT", "10"))  # per IP per hour
 
 
 settings = Settings()

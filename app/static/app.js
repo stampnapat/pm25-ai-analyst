@@ -293,6 +293,7 @@
       });
       if (!resp.ok) {
         const err = await resp.json().catch(() => ({}));
+        if (resp.status === 429 && !key) { state.pending = question; openSettings(err.detail); }
         throw new Error(err.detail || `HTTP ${resp.status}`);
       }
       const reader = resp.body.getReader();
@@ -348,6 +349,11 @@
     $('open-settings').classList.remove('attention');
     $('s-reason').textContent = typeof reason === 'string' ? reason : '';
     $('s-reason').hidden = typeof reason !== 'string';
+    const c = state.config;
+    $('s-trial').hidden = !c.server_key_provider;
+    if (c.server_key_provider) {
+      $('s-trial').textContent = `ไม่ใส่ key ก็ถามได้: ใช้โควตาทดลองของเว็บ (${c.server_model || 'Gemini'}) เหลือวันนี้ประมาณ ${c.server_remaining_today} คำถาม`;
+    }
     $('settings').showModal();
   }
 
@@ -363,7 +369,10 @@
   function updateChatSub() {
     const s = settings();
     const p = state.config && state.config.providers.find((x) => x.id === s.provider);
-    $('chat-sub').textContent = `· ${(s.model || (p && p.default_model) || s.provider)}`;
+    const trial = !keyFor(s.provider) && state.config && state.config.server_key_provider === s.provider;
+    $('chat-sub').textContent = trial
+      ? `· ${state.config.server_model || (p && p.default_model) || s.provider} · โควตาทดลองของเว็บ`
+      : `· ${(s.model || (p && p.default_model) || s.provider)}`;
   }
 
   // ------------------------------------------------------------- init

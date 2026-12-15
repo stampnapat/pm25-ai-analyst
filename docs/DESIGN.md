@@ -81,7 +81,8 @@ Decisions
 - SQL: parser allow-list + read-only, external-access-disabled, config-locked DuckDB connection.
 - Keys: sent per request in a header, used for that request only, never logged or stored. Optional
   "remember" stores it in the visitor's own browser.
-- Abuse: 20 questions / 10 min per IP, 500-character questions, 8 history turns.
+- Abuse: 20 questions / 10 min per IP, 500-character questions, 8 history turns. The free trial (server's
+  Gemini free-tier key, no billing) is further capped at 150 questions/day and 10/hour per IP.
 - SSRF: custom LLM base URLs are off unless the operator sets `PM25_ALLOW_CUSTOM_BASE_URL=1`.
 - XSS: all model output is inserted with `textContent`.
 - Cost: hosting free (Render free web service; any container host works), Databricks export ~1 min of warehouse every 3 h,
