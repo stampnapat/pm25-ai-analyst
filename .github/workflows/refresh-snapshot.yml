@@ -24,7 +24,10 @@ jobs:
       - uses: astral-sh/setup-uv@v6
       - run: uv sync --frozen --extra export
       - name: Export snapshot
-        run: uv run --extra export python scripts/export_snapshot.py
+        run: |
+          # tolerate a pasted host with spaces, a missing scheme or a trailing path like /?o=123
+          host=$(printf '%s' "$DATABRICKS_HOST" | tr -d '[:space:]' | sed -E 's#^(https?://)?([^/?#]+).*#https://\2#')
+          DATABRICKS_HOST="$host" uv run --extra export python scripts/export_snapshot.py
       - name: Check gold SQL still runs
         run: uv run python evals/run_eval.py --check-gold
       - name: Daily brief (once a day, ~07:30 Bangkok)
