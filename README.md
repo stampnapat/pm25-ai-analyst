@@ -10,8 +10,11 @@ A dashboard and an AI analyst that answers questions about air quality in Thaila
 English, using **real station data from my own Databricks lakehouse**. Every number in an answer
 comes from a SQL query the agent ran, and the app shows that SQL next to the answer.
 
-> "ทำไมฝุ่นกรุงเทพวันนี้สูงกว่าเมื่อวาน?" → the agent queries hourly readings, pulls wind and
-> mixing-height data, checks the PCD standard, and answers with a chart and sources.
+> **"ทำไมฝุ่นนครปฐมสูง"** (why is PM2.5 high in Nakhon Pathom?) → the agent runs SQL for the 24-hour
+> average (62.3 µg/m³), calls `get_weather` for wind and mixing height, and explains the cause with
+> the numbers and their sources.
+
+![Dashboard with ranking, hourly trend, AI daily brief and chat](docs/img/dashboard.png)
 
 Data comes from [thai-air-quality-lakehouse](https://github.com/stampnapat/thai-air-quality-lakehouse),
 an hourly Databricks pipeline (Air4Thai API → Bronze → Silver → Gold, SCD2 stations, CAMS model backfill).
@@ -27,6 +30,12 @@ an hourly Databricks pipeline (Air4Thai API → Bronze → Silver → Gold, SCD2
 | Forecast | CAMS model forecast via Open-Meteo, always labelled as a model estimate. |
 | AI daily brief | Same agent, fixed instruction, scheduled; numbers still come from SQL. |
 | Bring your own key | Claude or Gemini (free tier). The server has no key of its own, so a public demo costs nothing. |
+
+## Tech stack
+
+Python 3.12 · FastAPI (SSE) · DuckDB · sqlglot · scikit-learn (TF-IDF RAG) · Anthropic SDK · OpenAI SDK
+(Gemini endpoint) · vanilla HTML/CSS/JS + SVG charts · Databricks SDK · GitHub Actions · Docker · Render ·
+uv · pytest · ruff
 
 ## Architecture
 
@@ -113,7 +122,8 @@ Results land in `evals/results/*.md`. Latest run ([full report](docs/eval/202612
 
 p50 latency 3.1 s, p95 7.1 s, 1.4 tool calls per question, about 8k input tokens per question.
 Rate-limit and 5xx errors are retried and not scored. A perfect score means the set is now too easy:
-the next step is harder multi-step and ambiguous questions.
+the next step is harder multi-step and ambiguous questions. The Claude adapter is covered by unit
+tests but has no eval run yet (no API credits); `make eval PROVIDER=anthropic` produces one.
 
 ## Run locally
 
@@ -130,8 +140,8 @@ make test              # 60 tests, no network or API key needed
 1. Push to GitHub. Add repo secrets `DATABRICKS_HOST`, `DATABRICKS_TOKEN`, `DATABRICKS_WAREHOUSE_ID`
    (and optionally `GEMINI_API_KEY` for the daily brief). Run the **Refresh snapshot** workflow once:
    it publishes `snapshot.duckdb` and `daily_brief.json` as `snapshot-latest` release assets.
-2. On [Render](https://render.com): **New → Blueprint** → pick this repo. `render.yaml` creates a free
-   Docker web service that redeploys on every push.
+2. On [Render](https://render.com): **New → Web Service** → pick this repo → runtime Docker → instance
+   type **Free** (or **New → Blueprint**, which reads `render.yaml`). It redeploys on every push to `main`.
 3. The container downloads the snapshot on start and every 30 minutes (`PM25_SNAPSHOT_URL`), so data
    stays fresh without a redeploy. The server holds no LLM key; visitors bring their own.
 
@@ -142,6 +152,7 @@ The free plan sleeps after ~15 idle minutes; the first visit then takes about a 
 ```
 app/
   main.py            FastAPI: page, /api/dashboard, /api/chat (SSE), rate limit
+  snapshot_sync.py   downloads the latest snapshot + brief every 30 min (no redeploy)
   agent.py           tool-calling loop, step cap, SQL retry budget, JSONL traces
   llm/               Claude (Anthropic SDK) and OpenAI-compatible (Gemini) adapters
   tools.py           run_sql, make_chart, search_knowledge, get_weather, get_pm25_forecast
@@ -155,6 +166,9 @@ scripts/             export_snapshot.py, daily_brief.py
 evals/               questions.yaml, run_eval.py
 tests/               synthetic snapshot fixture, 60 tests
 docs/DESIGN.md       design decisions and trade-offs
+docs/eval/           latest eval report
+docs/ui-mockup.html  original UI design the front end was built from
+Dockerfile render.yaml .github/workflows/   container, hosting, CI + 3-hourly data refresh
 ```
 
 ## Limits I know about

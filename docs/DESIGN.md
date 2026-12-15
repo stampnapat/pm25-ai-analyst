@@ -1,6 +1,6 @@
 # Thai PM2.5 AI Analyst — Design Doc
 
-Status: Implemented (v0.1) · Author: Naphat Pothibuathong · Last updated: 2026-12-15
+Status: Live (v0.1) at https://pm25-ai-analyst.onrender.com · Author: Naphat Pothibuathong · Last updated: 2026-12-15
 
 ## 1. Overview
 
@@ -96,7 +96,8 @@ Decisions
 | 1 | Eval set (30 cases) + runner + 60 unit/API tests | Done |
 | 2 | RAG over PCD/WHO notes, weather + forecast tools | Done |
 | 2 | Daily brief, refresh workflow, Docker, CI | Done |
-| 2 | Run eval on Gemini and Claude, publish numbers, deploy, record demo GIF | To do (needs API key + accounts) |
+| 2 | Eval on Gemini (30/30), deploy on Render, 3-hourly refresh live | Done |
+| Next | Eval on Claude, harder eval cases, demo GIF | To do |
 
 ## 8. Risks & Open Questions
 
