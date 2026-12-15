@@ -14,7 +14,11 @@ comes from a SQL query the agent ran, and the app shows that SQL next to the ans
 > average (62.3 µg/m³), calls `get_weather` for wind and mixing height, and explains the cause with
 > the numbers and their sources.
 
-![Dashboard with ranking, hourly trend, AI daily brief and chat](docs/img/dashboard.png)
+![Hero: the sky colour, clouds and city skyline change with the province's PM2.5 level](docs/img/dashboard.png)
+
+The sky on the landing page is the data: it is clear blue when the air is good and turns brown and hazy,
+with the city fading out, as PM2.5 rises. Below it: the 24-hour trend, the AI daily brief, the province
+ranking, and the conversation ([full page](docs/img/sections.png)).
 
 Data comes from [thai-air-quality-lakehouse](https://github.com/stampnapat/thai-air-quality-lakehouse),
 an hourly Databricks pipeline (Air4Thai API → Bronze → Silver → Gold, SCD2 stations, CAMS model backfill).
