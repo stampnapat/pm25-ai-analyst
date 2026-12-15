@@ -131,8 +131,12 @@
       renderBrief(d.brief);
       $('updated').textContent = `ข้อมูลล่าสุด ${fmtTime(d.meta.latest_measured_at)}`.toUpperCase();
       renderChips();
+      state.retry = 0;
     } catch (e) {
-      $('updated').textContent = 'โหลดข้อมูลไม่สำเร็จ';
+      // e.g. the server just woke up and is still fetching the data: retry quickly instead of waiting 10 min
+      state.retry = (state.retry || 0) + 1;
+      $('updated').textContent = state.retry < 12 ? 'กำลังเตรียมข้อมูล…' : 'โหลดข้อมูลไม่สำเร็จ ลองรีเฟรชหน้า';
+      if (state.retry < 12) setTimeout(loadDashboard, 4000);
     }
   }
 

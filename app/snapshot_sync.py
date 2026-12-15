@@ -49,13 +49,26 @@ def start_background_sync() -> None:
         return
     minutes = float(os.environ.get("PM25_SYNC_MINUTES", "30"))
 
+    # A fresh container has no data: download it before serving, so the first page view is not empty.
+    first_done = False
+    if not settings.snapshot_path.exists():
+        try:
+            with httpx.Client(timeout=60) as client:
+                sync_once(client)
+            first_done = True
+        except Exception as e:  # noqa: BLE001 - the loop below retries
+            log.warning("initial snapshot download failed: %s", e)
+
     def loop() -> None:
+        skip = first_done
         with httpx.Client(timeout=60) as client:
             while True:
-                try:
-                    sync_once(client)
-                except Exception as e:  # noqa: BLE001 - keep the loop alive
-                    log.warning("snapshot sync failed: %s", e)
-                time.sleep(minutes * 60)
+                if not skip:
+                    try:
+                        sync_once(client)
+                    except Exception as e:  # noqa: BLE001 - keep the loop alive
+                        log.warning("snapshot sync failed: %s", e)
+                skip = False
+                time.sleep(minutes * 60 if settings.snapshot_path.exists() else 15)
 
     threading.Thread(target=loop, name="snapshot-sync", daemon=True).start()
