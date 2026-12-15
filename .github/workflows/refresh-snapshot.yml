@@ -27,7 +27,9 @@ jobs:
         run: |
           # tolerate a pasted host with spaces, a missing scheme or a trailing path like /?o=123
           host=$(printf '%s' "$DATABRICKS_HOST" | tr -d '[:space:]' | sed -E 's#^(https?://)?([^/?#]+).*#https://\2#')
-          DATABRICKS_HOST="$host" uv run --extra export python scripts/export_snapshot.py
+          token=$(printf '%s' "$DATABRICKS_TOKEN" | tr -d '[:space:]')
+          case "$token" in dapi*) ;; *) echo "::warning::DATABRICKS_TOKEN does not look like a personal access token (should start with dapi)";; esac
+          DATABRICKS_HOST="$host" DATABRICKS_TOKEN="$token" uv run --extra export python scripts/export_snapshot.py
       - name: Check gold SQL still runs
         run: uv run python evals/run_eval.py --check-gold
       - name: Daily brief (once a day, ~07:30 Bangkok)
