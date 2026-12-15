@@ -1,5 +1,11 @@
 # Thai PM2.5 AI Analyst
 
+**Live demo: https://pm25-ai-analyst.onrender.com** · bring your own free [Gemini key](https://aistudio.google.com/apikey)
+or a Claude key (click the settings icon). Free hosting sleeps when idle: the first load can take about a minute.
+
+[![CI](https://github.com/stampnapat/pm25-ai-analyst/actions/workflows/ci.yml/badge.svg)](https://github.com/stampnapat/pm25-ai-analyst/actions/workflows/ci.yml)
+[![Refresh snapshot](https://github.com/stampnapat/pm25-ai-analyst/actions/workflows/refresh-snapshot.yml/badge.svg)](https://github.com/stampnapat/pm25-ai-analyst/actions/workflows/refresh-snapshot.yml)
+
 A dashboard and an AI analyst that answers questions about air quality in Thailand, in Thai or
 English, using **real station data from my own Databricks lakehouse**. Every number in an answer
 comes from a SQL query the agent ran, and the app shows that SQL next to the answer.
