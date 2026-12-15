@@ -34,6 +34,16 @@ PRESETS: dict[str, dict[str, Any]] = {
 }
 
 
+def _error_message(e: openai.APIStatusError) -> str:
+    """Pull the provider's message out of the error body (Gemini wraps it in a list)."""
+    body = e.body[0] if isinstance(e.body, list) and e.body else e.body
+    if isinstance(body, dict):
+        err = body.get("error", body)
+        if isinstance(err, dict) and err.get("message"):
+            return str(err["message"])
+    return str(e)
+
+
 class OpenAICompatProvider:
     def __init__(self, preset: str, api_key: str | None, model: str | None = None, base_url: str | None = None):
         if preset not in PRESETS and preset != "custom":
@@ -79,7 +89,10 @@ class OpenAICompatProvider:
         except openai.RateLimitError as e:
             raise LLMError(f"{self.name} rate limit / free-tier quota — ลองใหม่ภายหลัง", "rate_limit") from e
         except openai.BadRequestError as e:
-            raise LLMError(f"{self.name} bad request: {str(e)[:200]}", "bad_request") from e
+            detail = _error_message(e)
+            if "api key" in detail.lower():  # Gemini answers 400, not 401, for a bad key
+                raise LLMError(f"{self.name} API key ไม่ถูกต้อง (invalid API key)", "auth") from e
+            raise LLMError(f"{self.name} bad request: {detail[:200]}", "bad_request") from e
         except openai.APIStatusError as e:
             raise LLMError(f"{self.name} API error ({e.status_code})", "server") from e
         except openai.APIConnectionError as e:

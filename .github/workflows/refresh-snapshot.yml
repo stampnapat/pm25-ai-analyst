@@ -36,7 +36,8 @@ jobs:
         if: env.GEMINI_API_KEY != '' && (github.event_name == 'workflow_dispatch' || github.event.schedule == '25 */3 * * *')
         run: |
           if [ "$(TZ=Asia/Bangkok date +%H)" -ge 6 ] && [ "$(TZ=Asia/Bangkok date +%H)" -lt 9 ] || [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            uv run python scripts/daily_brief.py --provider gemini || echo "brief skipped"
+            GEMINI_API_KEY=$(printf '%s' "$GEMINI_API_KEY" | tr -d '[:space:]') \
+              uv run python scripts/daily_brief.py --provider gemini || echo "::warning::daily brief skipped"
           fi
       - name: Publish release asset
         run: |
