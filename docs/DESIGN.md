@@ -84,7 +84,7 @@ Decisions
 - Abuse: 20 questions / 10 min per IP, 500-character questions, 8 history turns.
 - SSRF: custom LLM base URLs are off unless the operator sets `PM25_ALLOW_CUSTOM_BASE_URL=1`.
 - XSS: all model output is inserted with `textContent`.
-- Cost: hosting free (HF Spaces / any container), Databricks export ~1 min of warehouse every 3 h,
+- Cost: hosting free (Render free web service; any container host works), Databricks export ~1 min of warehouse every 3 h,
   LLM cost paid by each visitor's key; development uses the Gemini free tier.
 
 ## 7. Milestones (2 weeks)

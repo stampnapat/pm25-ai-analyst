@@ -1,0 +1,12 @@
+# Render Blueprint: New > Blueprint > pick this repo. Free plan; redeploys on every push to main.
+services:
+  - type: web
+    name: pm25-ai-analyst
+    runtime: docker
+    plan: free
+    branch: main
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: PM25_SYNC_MINUTES
+        value: "30"

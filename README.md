@@ -1,14 +1,3 @@
----
-title: Thai PM2.5 AI Analyst
-emoji: 🌫️
-colorFrom: green
-colorTo: gray
-sdk: docker
-app_port: 7860
-pinned: false
-short_description: Ask about Thailand's PM2.5 in Thai or English
----
-
 # Thai PM2.5 AI Analyst
 
 A dashboard and an AI analyst that answers questions about air quality in Thailand, in Thai or
@@ -133,10 +122,14 @@ make test              # 60 tests, no network or API key needed
 ## Deploy (free)
 
 1. Push to GitHub. Add repo secrets `DATABRICKS_HOST`, `DATABRICKS_TOKEN`, `DATABRICKS_WAREHOUSE_ID`
-   (and optionally `GEMINI_API_KEY` for the daily brief). Run the **Refresh snapshot** workflow once.
-2. Create a Hugging Face Space (Docker SDK) from this repo, or any container host.
-3. Set `PM25_SNAPSHOT_URL` and `PM25_BRIEF_URL` to the `snapshot-latest` release assets. The app
-   re-downloads them every 30 minutes; no redeploy needed.
+   (and optionally `GEMINI_API_KEY` for the daily brief). Run the **Refresh snapshot** workflow once:
+   it publishes `snapshot.duckdb` and `daily_brief.json` as `snapshot-latest` release assets.
+2. On [Render](https://render.com): **New → Blueprint** → pick this repo. `render.yaml` creates a free
+   Docker web service that redeploys on every push.
+3. The container downloads the snapshot on start and every 30 minutes (`PM25_SNAPSHOT_URL`), so data
+   stays fresh without a redeploy. The server holds no LLM key; visitors bring their own.
+
+The free plan sleeps after ~15 idle minutes; the first visit then takes about a minute.
 
 ## Project layout
 

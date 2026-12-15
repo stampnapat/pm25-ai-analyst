@@ -1,4 +1,4 @@
-# Runs on any container host; defaults match Hugging Face Spaces (Docker SDK, port 7860).
+# Runs on any container host (Render sets PORT; default 7860).
 FROM python:3.12-slim
 COPY --from=ghcr.io/astral-sh/uv:0.9 /uv /usr/local/bin/uv
 
@@ -9,8 +9,11 @@ RUN uv sync --frozen --no-dev --no-install-project
 
 COPY app ./app
 COPY knowledge ./knowledge
-# Optional baked-in snapshot; in production PM25_SNAPSHOT_URL keeps it fresh at runtime.
-COPY data ./data
+# Data is not baked in: on start (and every 30 min) the app downloads the snapshot that the
+# GitHub refresh workflow publishes. Override PM25_SNAPSHOT_URL to point at your own release.
+ENV PM25_SNAPSHOT_URL=https://github.com/stampnapat/pm25-ai-analyst/releases/download/snapshot-latest/snapshot.duckdb \
+    PM25_BRIEF_URL=https://github.com/stampnapat/pm25-ai-analyst/releases/download/snapshot-latest/daily_brief.json
+RUN mkdir -p data
 
 RUN useradd -m -u 1000 appuser && chown -R appuser /app
 USER appuser
