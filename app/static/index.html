@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Thai PM2.5 AI Analyst</title>
+<meta name="description" content="PM2.5 ทั่วไทยจากสถานี Air4Thai พร้อม AI Analyst ที่ตอบคำถามจากข้อมูลจริง">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500;600&display=swap">
+<link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="10" fill="#0E6B66"/><circle cx="12" cy="14" r="2.5" fill="#fff"/><circle cx="22" cy="11" r="1.8" fill="#fff" opacity=".7"/><circle cx="24" cy="21" r="3" fill="#fff"/><circle cx="14" cy="24" r="1.6" fill="#fff" opacity=".7"/></svg>
+    <div>
+      <div class="brand-title">PM2.5 Analyst</div>
+      <div class="brand-sub">วิเคราะห์ฝุ่นทั่วไทยด้วย AI</div>
+    </div>
+  </div>
+  <div class="topbar-right">
+    <label for="prov" class="sr-only">ค้นหาจังหวัด</label>
+    <input id="prov" list="prov-list" placeholder="ค้นหาจังหวัด เช่น เชียงใหม่" autocomplete="off">
+    <datalist id="prov-list"></datalist>
+    <span id="updated" class="muted small">กำลังโหลดข้อมูล…</span>
+    <button id="open-settings" class="icon-btn" aria-label="ตั้งค่า AI และ API key" title="ตั้งค่า AI">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+    </button>
+  </div>
+</header>
+
+<main class="layout">
+  <section class="col-main">
+    <div class="card hero">
+      <div class="hero-left">
+        <div id="hero-label" class="muted">— · ค่าเฉลี่ย 24 ชม.</div>
+        <div class="hero-value"><span id="hero-num" class="mono">–</span><span class="muted unit">µg/m³</span></div>
+        <div id="hero-pill" class="pill">–</div>
+        <p id="hero-advice" class="advice"></p>
+        <p id="hero-delta" class="muted small"></p>
+      </div>
+      <div class="hero-right">
+        <div class="row-between">
+          <span class="strong">แนวโน้ม 24 ชั่วโมง</span>
+          <span class="muted small">เส้นประ = มาตรฐาน 37.5</span>
+        </div>
+        <div id="bars" class="bars" role="img" aria-label="กราฟแท่ง PM2.5 รายชั่วโมง 24 ชั่วโมงล่าสุด"></div>
+        <div id="bar-labels" class="bar-labels mono"></div>
+      </div>
+    </div>
+
+    <div id="brief" class="card brief" hidden>
+      <div class="row-between"><h2>สรุปประจำวันโดย AI</h2><span id="brief-meta" class="muted small"></span></div>
+      <p id="brief-text"></p>
+    </div>
+
+    <div class="card">
+      <div class="row-between wrap">
+        <h2>จังหวัดที่ฝุ่นสูงสุดตอนนี้ <span class="muted small">(ค่าเฉลี่ย 24 ชม.)</span></h2>
+        <div id="legend" class="legend"></div>
+      </div>
+      <div class="table-wrap">
+        <table class="rank">
+          <thead><tr><th>#</th><th>จังหวัด</th><th>PM2.5</th><th class="w40">ระดับ</th><th class="right">เทียบ 24 ชม. ก่อน</th></tr></thead>
+          <tbody id="rank-body"></tbody>
+        </table>
+      </div>
+      <p class="muted small">ข้อมูลจากสถานี Air4Thai (กรมควบคุมมลพิษ) ผ่าน lakehouse บน Databricks · คลิกจังหวัดเพื่อดูรายละเอียด</p>
+    </div>
+  </section>
+
+  <aside class="card chat">
+    <div class="chat-head">
+      <span class="dot"></span>
+      <div>
+        <div class="strong">ถาม AI Analyst</div>
+        <div id="chat-sub" class="muted small">ตอบจากข้อมูล Air4Thai และสภาพอากาศ</div>
+      </div>
+    </div>
+    <div id="messages" class="messages" aria-live="polite">
+      <div class="bubble bot intro">
+        สวัสดีครับ ถามเรื่องฝุ่น PM2.5 ได้เลย เช่น จังหวัดไหนฝุ่นสูงสุด แนวโน้มย้อนหลัง หรือพรุ่งนี้ฝุ่นจะลดไหม
+        ทุกตัวเลขในคำตอบมาจากการ query ข้อมูลจริง กด “ดู SQL” เพื่อตรวจสอบได้
+      </div>
+    </div>
+    <div class="chat-foot">
+      <div id="chips" class="chips"></div>
+      <form id="ask-form" class="ask">
+        <label for="ask" class="sr-only">พิมพ์คำถาม</label>
+        <input id="ask" placeholder="ถามเรื่องฝุ่นได้เลย…" maxlength="500" autocomplete="off">
+        <button id="send" class="send" aria-label="ส่งคำถาม" type="submit">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+        </button>
+      </form>
+    </div>
+  </aside>
+</main>
+
+<dialog id="settings" class="modal">
+  <form method="dialog" id="settings-form">
+    <h2>ตั้งค่า AI</h2>
+    <p class="muted small">เว็บนี้ไม่มี API key ของตัวเอง ใช้ key ของคุณเอง (bring your own key) ·
+      Gemini มี free tier ขอ key ได้ที่ <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a> ·
+      Claude ขอ key ได้ที่ <a href="https://platform.claude.com/" target="_blank" rel="noopener">Claude Console</a></p>
+    <label>ผู้ให้บริการ<select id="s-provider"></select></label>
+    <label>โมเดล<select id="s-model"></select></label>
+    <label>API key<input id="s-key" type="password" autocomplete="off" placeholder="วาง API key ที่นี่"></label>
+    <label class="check"><input id="s-remember" type="checkbox"> จำ key ไว้ในเบราว์เซอร์นี้ (localStorage)</label>
+    <p class="muted small">key ถูกส่งผ่านเซิร์ฟเวอร์ไปยังผู้ให้บริการเฉพาะตอนถามเท่านั้น ไม่ถูกบันทึกหรือเขียนลง log</p>
+    <div class="row-end">
+      <button value="cancel" class="btn ghost">ยกเลิก</button>
+      <button value="save" id="s-save" class="btn primary">บันทึก</button>
+    </div>
+  </form>
+</dialog>
+
+<script src="/static/charts.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,42 @@
+# Every 3 hours: export the lakehouse Gold layer to DuckDB and publish it as a release asset.
+# The deployed app downloads it (PM25_SNAPSHOT_URL), so no redeploy is needed.
+# Secrets: DATABRICKS_HOST, DATABRICKS_TOKEN, DATABRICKS_WAREHOUSE_ID; optional GEMINI_API_KEY for the brief.
+name: Refresh snapshot
+on:
+  schedule:
+    - cron: "25 */3 * * *"   # after the hourly Databricks job (:15)
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    env:
+      DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
+      DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
+      DATABRICKS_WAREHOUSE_ID: ${{ secrets.DATABRICKS_WAREHOUSE_ID }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --frozen --extra export
+      - name: Export snapshot
+        run: uv run --extra export python scripts/export_snapshot.py
+      - name: Check gold SQL still runs
+        run: uv run python evals/run_eval.py --check-gold
+      - name: Daily brief (once a day, ~07:30 Bangkok)
+        if: env.GEMINI_API_KEY != '' && (github.event_name == 'workflow_dispatch' || github.event.schedule == '25 */3 * * *')
+        run: |
+          if [ "$(TZ=Asia/Bangkok date +%H)" -ge 6 ] && [ "$(TZ=Asia/Bangkok date +%H)" -lt 9 ] || [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            uv run python scripts/daily_brief.py --provider gemini || echo "brief skipped"
+          fi
+      - name: Publish release asset
+        run: |
+          gh release view snapshot-latest >/dev/null 2>&1 || \
+            gh release create snapshot-latest --title "Latest data snapshot" --notes "Overwritten every 3 hours by the refresh workflow."
+          files="data/snapshot.duckdb"
+          [ -f data/daily_brief.json ] && files="$files data/daily_brief.json"
+          gh release upload snapshot-latest $files --clobber

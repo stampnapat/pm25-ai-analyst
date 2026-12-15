@@ -1,0 +1,24 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+
+# Virtual environments
+.venv
+
+# Local data and outputs
+data/*.duckdb
+data/*.duckdb.wal
+data/traces/
+evals/results/
+.env
+.DS_Store
+.ruff_cache/
+.pytest_cache/
+
+!data/.gitkeep
+data/daily_brief.json
+data/*.download
