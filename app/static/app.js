@@ -16,6 +16,10 @@
     model: localStorage.getItem('pm25.model') || '',
   });
   const keyFor = (p) => store.get('pm25.key.' + p) || '';
+  // Muted versions of the PCD band colours (same order as the bands: ดีมาก … มีผลกระทบ).
+  const TONE = ['#6F9FC8', '#8DAF7A', '#D6B45A', '#D2884A', '#B5503F'];
+  const tone = (lvl) => TONE[Math.min(5, Math.max(1, lvl || 1)) - 1];
+  const levelOf = (v) => (v > 75 ? 5 : v > 37.5 ? 4 : v > 25 ? 3 : v > 15 ? 2 : 1);
 
   // ------------------------------------------------------------- dashboard
   async function getJSON(url) {
@@ -32,33 +36,34 @@
   }
 
   function renderHero(p) {
-    $('hero-label').textContent = `${p.province_th} · ค่าเฉลี่ย 24 ชม. · ${p.n_stations} สถานี`;
+    document.body.dataset.level = p.level.level;
+    $('hero-place').textContent = p.province_th;
+    $('hero-pill').textContent = p.level.name;
     $('hero-num').textContent = Math.round(p.avg_24h);
-    const pill = $('hero-pill');
-    pill.textContent = p.level.name;
-    pill.style.background = p.level.color;
+    $('hero-label').textContent = `ค่าเฉลี่ย 24 ชั่วโมง · ${p.n_stations} สถานี`;
     $('hero-advice').textContent = p.level.advice;
+    $('trend-title').textContent = `ค่ารายชั่วโมง ${p.province_th}`;
     if (p.delta === null || p.delta === undefined) {
       $('hero-delta').textContent = '';
     } else {
       const dir = p.delta > 0 ? 'สูงขึ้น' : p.delta < 0 ? 'ลดลง' : 'เท่าเดิม';
-      $('hero-delta').textContent = `${dir} ${Math.abs(p.delta)} µg/m³ จาก 24 ชม. ก่อนหน้า (${p.avg_prev_24h})`;
+      $('hero-delta').textContent = `${dir} ${Math.abs(p.delta)} µg/m³ เมื่อเทียบกับ 24 ชั่วโมงก่อนหน้า (${p.avg_prev_24h} µg/m³)`;
     }
 
     const bars = $('bars');
     bars.replaceChildren();
     const vals = p.hourly.map((h) => h.pm25).filter((v) => v !== null);
-    const max = Math.max(90, ...vals) * 1.05;
+    const max = Math.max(50, ...vals) * 1.15;
     const std = document.createElement('div');
     std.className = 'std';
-    std.style.bottom = `${(37.5 / max) * 170}px`;
+    std.style.bottom = `${(37.5 / max) * 220}px`;
     bars.appendChild(std);
     p.hourly.forEach((h) => {
       const b = document.createElement('div');
       b.className = 'bar' + (h.pm25 === null ? ' empty' : '');
       if (h.pm25 !== null) {
-        b.style.height = `${Math.max(2, (h.pm25 / max) * 170)}px`;
-        b.style.background = h.color;
+        b.style.height = `${Math.max(2, (h.pm25 / max) * 220)}px`;
+        b.style.background = tone(levelOf(h.pm25));
       }
       b.title = `${h.hour.slice(11, 16)} · ${h.pm25 === null ? 'ไม่มีข้อมูล' : h.pm25 + ' µg/m³'}`;
       bars.appendChild(b);
@@ -90,7 +95,7 @@
       const track = document.createElement('div'); track.className = 'track';
       const fill = document.createElement('div');
       fill.style.width = `${Math.min(100, Math.round((r.pm25 / 90) * 100))}%`;
-      fill.style.background = r.level.color;
+      fill.style.background = tone(r.level.level);
       fill.title = r.level.name;
       track.appendChild(fill); barTd.appendChild(track); tr.appendChild(barTd);
       tr.appendChild(td('rank-d', r.delta === null ? '–' : (r.delta > 0 ? '+' : r.delta < 0 ? '−' : '') + Math.abs(r.delta)));
@@ -102,9 +107,9 @@
   function renderLegend(items) {
     const lg = $('legend');
     lg.replaceChildren();
-    items.forEach((l) => {
+    items.forEach((l, idx) => {
       const s = document.createElement('span');
-      const i = document.createElement('i'); i.style.background = l.color;
+      const i = document.createElement('i'); i.style.background = TONE[idx] || l.color;
       s.appendChild(i); s.appendChild(document.createTextNode(l.name));
       lg.appendChild(s);
     });
@@ -114,7 +119,7 @@
     if (!brief || !brief.text) { $('brief').hidden = true; return; }
     $('brief').hidden = false;
     $('brief-text').textContent = brief.text;
-    $('brief-meta').textContent = `${fmtTime(brief.as_of)} · ${brief.model || ''}`;
+    $('brief-meta').textContent = `${fmtTime(brief.as_of)} · เขียนโดย ${brief.model || 'AI'}`;
   }
 
   async function loadDashboard() {
@@ -124,7 +129,7 @@
       renderRanking(d.ranking);
       renderLegend(d.legend);
       renderBrief(d.brief);
-      $('updated').textContent = `ข้อมูลล่าสุด ${fmtTime(d.meta.latest_measured_at)}`;
+      $('updated').textContent = `ข้อมูลล่าสุด ${fmtTime(d.meta.latest_measured_at)}`.toUpperCase();
       renderChips();
     } catch (e) {
       $('updated').textContent = 'โหลดข้อมูลไม่สำเร็จ';
@@ -134,12 +139,14 @@
   function selectProvince(name) {
     state.province = name;
     $('prov').value = '';
+    history.replaceState(null, '', '?p=' + encodeURIComponent(name));
     loadDashboard();
+    if (window.scrollY > window.innerHeight * 0.5) $('top').scrollIntoView({ behavior: 'smooth' });
   }
 
   // ------------------------------------------------------------- chat
-  const CHECK = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#0E6B66" stroke-width="2.5" aria-hidden="true"><path d="M5 12l5 5L20 7"/></svg>';
-  const CROSS = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#8E1F23" stroke-width="2.5" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+  const CHECK = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#2F4A3A" stroke-width="2.5" aria-hidden="true"><path d="M5 12l5 5L20 7"/></svg>';
+  const CROSS = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#8A2E22" stroke-width="2.5" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
 
   function renderChips() {
     const p = state.province;
@@ -167,7 +174,21 @@
     scroll();
     return div;
   }
-  const scroll = () => { const m = $('messages'); m.scrollTop = m.scrollHeight; };
+  // Keep the newest part of the conversation in view, above the sticky follow-up box.
+  const scroll = () => {
+    const last = $('messages').lastElementChild;
+    if (!last) return;
+    const box = last.getBoundingClientRect();
+    const limit = window.innerHeight - $('ask-form').offsetHeight - 16;
+    if (box.bottom > limit) window.scrollBy({ top: box.bottom - limit, behavior: 'smooth' });
+  };
+  function openConversation() {
+    const sec = $('conversation');
+    if (sec.hidden) {
+      sec.hidden = false;
+      sec.scrollIntoView({ behavior: 'smooth' });
+    }
+  }
 
   // Safe mini-markdown: paragraphs, "- " bullets, **bold**. Builds DOM nodes only.
   function renderText(container, text) {
@@ -250,11 +271,13 @@
     const key = keyFor(s.provider);
     const serverKey = state.config && state.config.server_key_provider === s.provider;
     if (!key && !serverKey) {
-      addBubble('bot error', 'ยังไม่ได้ใส่ API key · กดปุ่มตั้งค่า (⚙) มุมขวาบน แล้วใส่ key ของ Gemini (ฟรี) หรือ Claude');
+      state.pending = question;
       $('open-settings').classList.add('attention');
+      openSettings('ใส่ API key ก่อน แล้วคำถามของคุณจะถูกส่งให้ทันที');
       return;
     }
-    state.busy = true; $('send').disabled = true; $('ask').value = '';
+    openConversation();
+    state.busy = true; $('send').disabled = true; $('ask').value = ''; $('hero-ask').value = '';
     addBubble('user', question);
     const stepsBox = document.createElement('div'); stepsBox.className = 'steps';
     $('messages').appendChild(stepsBox);
@@ -316,13 +339,15 @@
     $('s-remember').checked = !!localStorage.getItem('pm25.key.' + providerId);
   }
 
-  function openSettings() {
+  function openSettings(reason) {
     const sel = $('s-provider');
     sel.replaceChildren();
     state.config.providers.forEach((p) => { const o = document.createElement('option'); o.value = p.id; o.textContent = p.label; sel.appendChild(o); });
     sel.value = settings().provider;
     fillModels(sel.value);
     $('open-settings').classList.remove('attention');
+    $('s-reason').textContent = typeof reason === 'string' ? reason : '';
+    $('s-reason').hidden = typeof reason !== 'string';
     $('settings').showModal();
   }
 
@@ -332,16 +357,19 @@
     localStorage.setItem('pm25.model', $('s-model').value);
     store.set('pm25.key.' + provider, $('s-key').value.trim(), $('s-remember').checked);
     updateChatSub();
+    if (state.pending && keyFor(provider)) { const q = state.pending; state.pending = null; ask(q); }
   }
 
   function updateChatSub() {
     const s = settings();
     const p = state.config && state.config.providers.find((x) => x.id === s.provider);
-    $('chat-sub').textContent = `ตอบจากข้อมูล Air4Thai และสภาพอากาศ · ${p ? p.label : s.provider} ${s.model || ''}`.trim();
+    $('chat-sub').textContent = `· ${(s.model || (p && p.default_model) || s.provider)}`;
   }
 
   // ------------------------------------------------------------- init
   async function init() {
+    const fromUrl = new URLSearchParams(location.search).get('p');
+    if (fromUrl) state.province = fromUrl.slice(0, 40);
     state.config = await getJSON('/api/config').catch(() => ({ providers: [], server_key_provider: null }));
     if (!localStorage.getItem('pm25.provider') && state.config.server_key_provider) {
       localStorage.setItem('pm25.provider', state.config.server_key_provider);
@@ -356,7 +384,8 @@
       if (hit) selectProvince(hit.province_th);
     });
     $('ask-form').addEventListener('submit', (e) => { e.preventDefault(); ask($('ask').value); });
-    $('open-settings').addEventListener('click', openSettings);
+    $('hero-form').addEventListener('submit', (e) => { e.preventDefault(); ask($('hero-ask').value); });
+    $('open-settings').addEventListener('click', () => openSettings());
     $('s-provider').addEventListener('change', (e) => fillModels(e.target.value));
     $('settings-form').addEventListener('submit', (e) => { if (e.submitter && e.submitter.value === 'save') saveSettings(); });
     await loadDashboard();

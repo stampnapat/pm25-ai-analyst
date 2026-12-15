@@ -2,7 +2,7 @@
 // stored SQL result, never from model text. All labels are set via textContent (no HTML injection).
 (function () {
   const NS = 'http://www.w3.org/2000/svg';
-  const PALETTE = ['#0E6B66', '#F39A2B', '#4FB3E8', '#7C5CBF', '#E5484D', '#7CC35B', '#8A9097', '#D4A72C'];
+  const PALETTE = ['#2F4A3A', '#D2884A', '#6F9FC8', '#8C6A9E', '#B5503F', '#8DAF7A', '#7A766C', '#D6B45A'];
 
   function el(tag, attrs, text) {
     const n = document.createElementNS(NS, tag);
@@ -65,17 +65,17 @@
     for (let i = 0; i <= 4; i++) {
       const v = (max / 4) * i;
       const y = H - pad.b - ((H - pad.t - pad.b) * i) / 4;
-      svg.appendChild(el('line', { x1: pad.l, x2: W - pad.r, y1: y, y2: y, stroke: '#EEF0EC' }));
-      svg.appendChild(el('text', { x: pad.l - 6, y: y + 4, 'text-anchor': 'end', 'font-size': 10, fill: '#5B6168' }, String(Math.round(v * 10) / 10)));
+      svg.appendChild(el('line', { x1: pad.l, x2: W - pad.r, y1: y, y2: y, stroke: '#E4DED2' }));
+      svg.appendChild(el('text', { x: pad.l - 6, y: y + 4, 'text-anchor': 'end', 'font-size': 10, fill: '#7A766C' }, String(Math.round(v * 10) / 10)));
     }
-    if (yLabel) svg.appendChild(el('text', { x: pad.l, y: 10, 'font-size': 10, fill: '#5B6168' }, yLabel));
+    if (yLabel) svg.appendChild(el('text', { x: pad.l, y: 10, 'font-size': 10, fill: '#7A766C' }, yLabel));
   }
 
   function stdLine(svg, W, H, pad, max, std) {
     if (!std || std > max) return;
     const y = H - pad.b - ((H - pad.t - pad.b) * std) / max;
-    svg.appendChild(el('line', { x1: pad.l, x2: W - pad.r, y1: y, y2: y, stroke: '#8A9097', 'stroke-dasharray': '5 4', 'stroke-width': 1.5 }));
-    svg.appendChild(el('text', { x: W - pad.r, y: y - 4, 'text-anchor': 'end', 'font-size': 10, fill: '#5B6168' }, 'มาตรฐาน ' + std));
+    svg.appendChild(el('line', { x1: pad.l, x2: W - pad.r, y1: y, y2: y, stroke: '#4A4740', 'stroke-dasharray': '5 4', 'stroke-width': 1.5 }));
+    svg.appendChild(el('text', { x: W - pad.r, y: y - 4, 'text-anchor': 'end', 'font-size': 10, fill: '#7A766C' }, 'มาตรฐาน ' + std));
   }
 
   function line(series, max, chart) {
@@ -100,7 +100,7 @@
     xs.forEach((x, j) => {
       if (j % step && j !== xs.length - 1) return;
       const anchor = xs.length > 1 && j === 0 ? 'start' : j === xs.length - 1 && xs.length > 1 ? 'end' : 'middle';
-      svg.appendChild(el('text', { x: xPos(x), y: H - pad.b + 16, 'text-anchor': anchor, 'font-size': 10, fill: '#5B6168' }, shortLabel(x)));
+      svg.appendChild(el('text', { x: xPos(x), y: H - pad.b + 16, 'text-anchor': anchor, 'font-size': 10, fill: '#7A766C' }, shortLabel(x)));
     });
     return svg;
   }
@@ -124,7 +124,7 @@
     xs.forEach((x, j) => {
       if (j % step) return;
       const tx = pad.l + groupW * j + groupW / 2;
-      svg.appendChild(el('text', { x: tx, y: H - pad.b + 14, 'text-anchor': 'end', 'font-size': 10, fill: '#5B6168', transform: `rotate(-30 ${tx} ${H - pad.b + 14})` }, shortLabel(x)));
+      svg.appendChild(el('text', { x: tx, y: H - pad.b + 14, 'text-anchor': 'end', 'font-size': 10, fill: '#7A766C', transform: `rotate(-30 ${tx} ${H - pad.b + 14})` }, shortLabel(x)));
     });
     return svg;
   }
@@ -138,15 +138,15 @@
     const xw = W - pad.l - pad.r;
     rows.forEach((p, j) => {
       const y = pad.t + j * rowH;
-      svg.appendChild(el('text', { x: pad.l - 8, y: y + 15, 'text-anchor': 'end', 'font-size': 11, fill: '#14181B' }, shortLabel(p.x)));
+      svg.appendChild(el('text', { x: pad.l - 8, y: y + 15, 'text-anchor': 'end', 'font-size': 11, fill: '#1E1D1A' }, shortLabel(p.x)));
       const w = (xw * p.y) / max;
-      const color = p.y > 75 ? '#E5484D' : p.y > 37.5 ? '#F39A2B' : p.y > 25 ? '#F2CF3A' : p.y > 15 ? '#7CC35B' : '#4FB3E8';
+      const color = p.y > 75 ? '#B5503F' : p.y > 37.5 ? '#D2884A' : p.y > 25 ? '#D6B45A' : p.y > 15 ? '#8DAF7A' : '#6F9FC8';
       svg.appendChild(el('rect', { x: pad.l, y: y + 4, width: Math.max(1, w), height: rowH - 8, rx: 3, fill: chart.standard_line ? color : PALETTE[0] }));
-      svg.appendChild(el('text', { x: pad.l + w + 6, y: y + 15, 'font-size': 11, fill: '#3C4248', 'font-family': 'IBM Plex Mono, monospace' }, String(p.y)));
+      svg.appendChild(el('text', { x: pad.l + w + 6, y: y + 15, 'font-size': 11, fill: '#4A4740', 'font-family': 'IBM Plex Mono, monospace' }, String(p.y)));
     });
     if (chart.standard_line && chart.standard_line <= max) {
       const x = pad.l + (xw * chart.standard_line) / max;
-      svg.appendChild(el('line', { x1: x, x2: x, y1: pad.t, y2: H - pad.b, stroke: '#8A9097', 'stroke-dasharray': '4 4', 'stroke-width': 1.2 }));
+      svg.appendChild(el('line', { x1: x, x2: x, y1: pad.t, y2: H - pad.b, stroke: '#4A4740', 'stroke-dasharray': '4 4', 'stroke-width': 1.2 }));
     }
     return svg;
   }

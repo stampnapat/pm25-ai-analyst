@@ -4,109 +4,137 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Thai PM2.5 AI Analyst</title>
-<meta name="description" content="PM2.5 ทั่วไทยจากสถานี Air4Thai พร้อม AI Analyst ที่ตอบคำถามจากข้อมูลจริง">
+<meta name="description" content="ฝุ่น PM2.5 ทั่วไทยจากสถานี Air4Thai ถามเป็นภาษาไทยได้ ทุกตัวเลขในคำตอบมาจาก SQL ที่ตรวจสอบได้">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500;600&display=swap">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Noto+Serif+Thai:wght@300;400;500&family=IBM+Plex+Sans+Thai:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
 <link rel="stylesheet" href="/static/styles.css">
 </head>
-<body>
-<header class="topbar">
-  <div class="brand">
-    <svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="10" fill="#0E6B66"/><circle cx="12" cy="14" r="2.5" fill="#fff"/><circle cx="22" cy="11" r="1.8" fill="#fff" opacity=".7"/><circle cx="24" cy="21" r="3" fill="#fff"/><circle cx="14" cy="24" r="1.6" fill="#fff" opacity=".7"/></svg>
-    <div>
-      <div class="brand-title">PM2.5 Analyst</div>
-      <div class="brand-sub">วิเคราะห์ฝุ่นทั่วไทยด้วย AI</div>
+<body data-level="3">
+
+<section class="sky" id="top">
+  <div class="sky-bg" aria-hidden="true"></div>
+  <svg class="sky-clouds" aria-hidden="true" preserveAspectRatio="none" viewBox="0 0 1440 900">
+    <filter id="cloud" x="0" y="0" width="100%" height="100%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.0022 0.0065" numOctaves="5" seed="8"/>
+      <feColorMatrix values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  2.6 0 0 0 -1.15"/>
+      <feGaussianBlur stdDeviation="1.2"/>
+    </filter>
+    <rect width="1440" height="900" filter="url(#cloud)"/>
+  </svg>
+  <svg class="skyline" aria-hidden="true" preserveAspectRatio="xMidYMax slice" viewBox="0 0 1600 400">
+    <path class="far" d="M0 400 L0 330 L0 225 L37 225 L37 306 L39 310 L39 292 L98 292 L98 310 L104 317 L104 271 L161 271 L161 310 L166 308 L166 240 L223 240 L223 321 L229 318 L229 234 L260 234 L260 323 L260 320 L260 295 L319 295 L319 317 L319 310 L319 251 L379 251 L379 313 L382 307 L382 283 L432 283 L432 324 L432 321 L432 273 L485 273 L485 312 L490 305 L490 247 L531 247 L531 307 L534 314 L534 226 L590 226 L590 315 L591 325 L591 223 L630 223 L630 315 L631 308 L631 193 L689 193 L689 307 L694 317 L694 159 L734 159 L734 314 L734 323 L734 166 L782 166 L782 312 L788 322 L788 223 L812 223 L812 313 L812 307 L812 230 L855 230 L855 309 L857 318 L857 207 L881 207 L881 308 L885 324 L885 248 L919 248 L919 321 L921 324 L921 260 L964 260 L964 313 L965 313 L965 234 L1016 234 L1016 306 L1022 308 L1022 221 L1050 221 L1050 309 L1056 317 L1056 270 L1105 270 L1105 317 L1108 309 L1108 230 L1149 230 L1149 312 L1155 307 L1155 298 L1197 298 L1197 305 L1201 321 L1201 220 L1226 220 L1226 314 L1228 306 L1228 213 L1267 213 L1267 325 L1272 314 L1272 220 L1310 220 L1310 306 L1314 315 L1314 254 L1347 254 L1347 314 L1353 306 L1353 262 L1391 262 L1391 325 L1391 307 L1391 261 L1421 261 L1421 317 L1426 318 L1426 277 L1468 277 L1468 322 L1473 322 L1473 259 L1533 259 L1533 318 L1538 311 L1538 290 L1570 290 L1570 319 L1575 307 L1575 266 L1625 266 L1625 324 L1625 309 L1600 400 Z"/>
+    <path class="near" d="M0 400 L0 360 L0 285 L58 285 L58 341 L64 341 L64 286 L126 286 L126 339 L127 340 L127 301 L197 301 L197 341 L197 346 L197 335 L236 335 L236 335 L241 354 L241 315 L309 315 L309 336 L314 335 L314 213 L354 213 L354 354 L354 354 L354 284 L396 284 L396 341 L396 345 L396 303 L454 303 L454 348 L458 335 L458 270 L506 270 L506 335 L509 347 L509 305 L565 305 L565 353 L571 347 L571 292 L621 292 L621 355 L623 353 L623 267 L689 267 L689 346 L695 343 L695 339 L729 339 L729 349 L729 349 L729 310 L762 310 L762 343 L767 342 L767 304 L801 304 L801 347 L807 345 L807 321 L842 321 L842 352 L845 351 L845 273 L890 273 L890 340 L893 350 L893 305 L966 305 L966 349 L970 351 L970 299 L1026 299 L1026 342 L1029 349 L1029 323 L1059 323 L1059 337 L1065 346 L1065 327 L1096 327 L1096 336 L1102 335 L1102 262 L1168 262 L1168 341 L1169 347 L1169 291 L1199 291 L1199 346 L1205 343 L1205 249 L1239 249 L1239 336 L1239 344 L1239 301 L1292 301 L1292 340 L1296 337 L1296 285 L1334 285 L1334 351 L1339 346 L1339 288 L1383 288 L1383 349 L1388 350 L1388 300 L1465 300 L1465 343 L1466 340 L1466 335 L1534 335 L1534 352 L1534 354 L1534 324 L1596 324 L1596 343 L1601 347 L1600 400 Z"/>
+  </svg>
+  <div class="haze" aria-hidden="true"></div>
+
+  <header class="nav">
+    <a class="wordmark" href="#top">ฝุ่น<span class="mono">PM2.5 Analyst</span></a>
+    <nav class="nav-links mono" aria-label="ส่วนของหน้า">
+      <a href="#trend">24 ชั่วโมง</a><a href="#ranking">อันดับจังหวัด</a><a href="#method">วิธีทำงาน</a>
+    </nav>
+    <div class="nav-right">
+      <label for="prov" class="sr-only">ค้นหาจังหวัด</label>
+      <input id="prov" class="glass" list="prov-list" placeholder="จังหวัดอื่น…" autocomplete="off">
+      <datalist id="prov-list"></datalist>
+      <button id="open-settings" class="pill-btn" type="button">ตั้งค่า AI <span aria-hidden="true">→</span></button>
     </div>
+  </header>
+
+  <div class="hero">
+    <span id="updated" class="tag mono">กำลังโหลดข้อมูล…</span>
+    <h1><span id="hero-place">กรุงเทพฯ</span>วันนี้ <em id="hero-pill">…</em></h1>
+    <p class="hero-stat">
+      <span id="hero-num" class="num">–</span><span class="unit">µg/m³</span>
+      <span id="hero-label" class="hero-label"></span>
+    </p>
+    <p id="hero-advice" class="hero-advice"></p>
+    <form id="hero-form" class="glass-ask">
+      <label for="hero-ask" class="sr-only">ถามเรื่องฝุ่น</label>
+      <input id="hero-ask" placeholder="ถามเรื่องฝุ่นได้เลย เช่น ทำไมวันนี้ฝุ่นสูง" maxlength="500" autocomplete="off">
+      <button class="round" type="submit" aria-label="ส่งคำถาม">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg>
+      </button>
+    </form>
+    <div id="chips" class="chips"></div>
   </div>
-  <div class="topbar-right">
-    <label for="prov" class="sr-only">ค้นหาจังหวัด</label>
-    <input id="prov" list="prov-list" placeholder="ค้นหาจังหวัด เช่น เชียงใหม่" autocomplete="off">
-    <datalist id="prov-list"></datalist>
-    <span id="updated" class="muted small">กำลังโหลดข้อมูล…</span>
-    <button id="open-settings" class="icon-btn" aria-label="ตั้งค่า AI และ API key" title="ตั้งค่า AI">
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
-    </button>
+  <p class="sky-foot mono">ข้อมูลสถานี Air4Thai · ทุกตัวเลขในคำตอบมาจาก SQL ที่เปิดดูได้</p>
+</section>
+
+<section id="conversation" class="paper convo" hidden>
+  <div class="col">
+    <div class="eyebrow mono">บทสนทนา <span id="chat-sub"></span></div>
+    <div id="messages" class="messages" aria-live="polite"></div>
+    <form id="ask-form" class="ask-line">
+      <label for="ask" class="sr-only">ถามต่อ</label>
+      <input id="ask" placeholder="ถามต่อ…" maxlength="500" autocomplete="off">
+      <button id="send" type="submit" class="ink-btn">ถาม</button>
+    </form>
   </div>
-</header>
+</section>
 
-<main class="layout">
-  <section class="col-main">
-    <div class="card hero">
-      <div class="hero-left">
-        <div id="hero-label" class="muted">— · ค่าเฉลี่ย 24 ชม.</div>
-        <div class="hero-value"><span id="hero-num" class="mono">–</span><span class="muted unit">µg/m³</span></div>
-        <div id="hero-pill" class="pill">–</div>
-        <p id="hero-advice" class="advice"></p>
-        <p id="hero-delta" class="muted small"></p>
-      </div>
-      <div class="hero-right">
-        <div class="row-between">
-          <span class="strong">แนวโน้ม 24 ชั่วโมง</span>
-          <span class="muted small">เส้นประ = มาตรฐาน 37.5</span>
-        </div>
-        <div id="bars" class="bars" role="img" aria-label="กราฟแท่ง PM2.5 รายชั่วโมง 24 ชั่วโมงล่าสุด"></div>
-        <div id="bar-labels" class="bar-labels mono"></div>
-      </div>
+<main class="paper">
+  <section id="trend" class="band">
+    <div class="band-head">
+      <span class="eyebrow mono">01 · 24 ชั่วโมงที่ผ่านมา</span>
+      <span class="note">เส้นประคือค่ามาตรฐาน 37.5 µg/m³</span>
     </div>
+    <h2 id="trend-title">ค่ารายชั่วโมง</h2>
+    <p id="hero-delta" class="lede"></p>
+    <div id="bars" class="bars" role="img" aria-label="กราฟแท่ง PM2.5 รายชั่วโมง 24 ชั่วโมงล่าสุด"></div>
+    <div id="bar-labels" class="bar-labels mono"></div>
+  </section>
 
-    <div id="brief" class="card brief" hidden>
-      <div class="row-between"><h2>สรุปประจำวันโดย AI</h2><span id="brief-meta" class="muted small"></span></div>
-      <p id="brief-text"></p>
+  <section id="brief" class="band" hidden>
+    <div class="band-head">
+      <span class="eyebrow mono">02 · สรุปประจำวัน</span>
+      <span id="brief-meta" class="note mono"></span>
     </div>
+    <blockquote id="brief-text" class="brief-text"></blockquote>
+  </section>
 
-    <div class="card">
-      <div class="row-between wrap">
-        <h2>จังหวัดที่ฝุ่นสูงสุดตอนนี้ <span class="muted small">(ค่าเฉลี่ย 24 ชม.)</span></h2>
-        <div id="legend" class="legend"></div>
-      </div>
-      <div class="table-wrap">
-        <table class="rank">
-          <thead><tr><th>#</th><th>จังหวัด</th><th>PM2.5</th><th class="w40">ระดับ</th><th class="right">เทียบ 24 ชม. ก่อน</th></tr></thead>
-          <tbody id="rank-body"></tbody>
-        </table>
-      </div>
-      <p class="muted small">ข้อมูลจากสถานี Air4Thai (กรมควบคุมมลพิษ) ผ่าน lakehouse บน Databricks · คลิกจังหวัดเพื่อดูรายละเอียด</p>
+  <section id="ranking" class="band">
+    <div class="band-head">
+      <span class="eyebrow mono">03 · ค่าเฉลี่ย 24 ชั่วโมง</span>
+      <div id="legend" class="legend"></div>
+    </div>
+    <h2>จังหวัดที่ฝุ่นสูงที่สุดตอนนี้</h2>
+    <div class="table-wrap">
+      <table class="rank">
+        <thead><tr><th>#</th><th>จังหวัด</th><th class="right">PM2.5</th><th class="w40"><span class="sr-only">ระดับ</span></th><th class="right">เทียบเมื่อวาน</th></tr></thead>
+        <tbody id="rank-body"></tbody>
+      </table>
+    </div>
+    <p class="note">คลิกชื่อจังหวัดเพื่อดูท้องฟ้าของจังหวัดนั้น · จังหวัดที่มีสถานีเดียวค่าจะแกว่งได้มาก</p>
+  </section>
+
+  <section id="method" class="band method">
+    <span class="eyebrow mono">04 · วิธีทำงาน</span>
+    <div class="method-grid">
+      <div><h3>ข้อมูลจริง ทุกชั่วโมง</h3><p>ดึงค่าจากสถานี Air4Thai เข้า lakehouse บน Databricks แล้วทำสำเนาเป็น DuckDB ทุก 3 ชั่วโมง</p></div>
+      <div><h3>ตัวเลขตรวจสอบได้</h3><p>AI เขียน SQL เพื่อหาคำตอบ ทุกคำตอบมีปุ่ม “ดู SQL” ฐานข้อมูลเปิดแบบอ่านอย่างเดียว แก้ข้อมูลไม่ได้</p></div>
+      <div><h3>ใช้ key ของคุณเอง</h3><p>เลือก Gemini (มี free tier) หรือ Claude แล้วใส่ API key ของคุณ เซิร์ฟเวอร์ไม่บันทึก key</p></div>
     </div>
   </section>
 
-  <aside class="card chat">
-    <div class="chat-head">
-      <span class="dot"></span>
-      <div>
-        <div class="strong">ถาม AI Analyst</div>
-        <div id="chat-sub" class="muted small">ตอบจากข้อมูล Air4Thai และสภาพอากาศ</div>
-      </div>
-    </div>
-    <div id="messages" class="messages" aria-live="polite">
-      <div class="bubble bot intro">
-        สวัสดีครับ ถามเรื่องฝุ่น PM2.5 ได้เลย เช่น จังหวัดไหนฝุ่นสูงสุด แนวโน้มย้อนหลัง หรือพรุ่งนี้ฝุ่นจะลดไหม
-        ทุกตัวเลขในคำตอบมาจากการ query ข้อมูลจริง กด “ดู SQL” เพื่อตรวจสอบได้
-      </div>
-    </div>
-    <div class="chat-foot">
-      <div id="chips" class="chips"></div>
-      <form id="ask-form" class="ask">
-        <label for="ask" class="sr-only">พิมพ์คำถาม</label>
-        <input id="ask" placeholder="ถามเรื่องฝุ่นได้เลย…" maxlength="500" autocomplete="off">
-        <button id="send" class="send" aria-label="ส่งคำถาม" type="submit">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
-        </button>
-      </form>
-    </div>
-  </aside>
+  <footer class="foot mono">
+    <span>Thai PM2.5 AI Analyst</span>
+    <a href="https://github.com/stampnapat/pm25-ai-analyst" target="_blank" rel="noopener">Source on GitHub ↗</a>
+  </footer>
 </main>
 
 <dialog id="settings" class="modal">
   <form method="dialog" id="settings-form">
     <h2>ตั้งค่า AI</h2>
-    <p class="muted small">เว็บนี้ไม่มี API key ของตัวเอง ใช้ key ของคุณเอง (bring your own key) ·
-      Gemini มี free tier ขอ key ได้ที่ <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a> ·
-      Claude ขอ key ได้ที่ <a href="https://platform.claude.com/" target="_blank" rel="noopener">Claude Console</a></p>
+    <p id="s-reason" class="reason" hidden></p>
+    <p class="note">เว็บนี้ไม่มี API key ของตัวเอง ใช้ key ของคุณ ·
+      Gemini มี free tier ขอได้ที่ <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a> ·
+      Claude ขอได้ที่ <a href="https://platform.claude.com/" target="_blank" rel="noopener">Claude Console</a></p>
     <label>ผู้ให้บริการ<select id="s-provider"></select></label>
     <label>โมเดล<select id="s-model"></select></label>
     <label>API key<input id="s-key" type="password" autocomplete="off" placeholder="วาง API key ที่นี่"></label>
-    <label class="check"><input id="s-remember" type="checkbox"> จำ key ไว้ในเบราว์เซอร์นี้ (localStorage)</label>
-    <p class="muted small">key ถูกส่งผ่านเซิร์ฟเวอร์ไปยังผู้ให้บริการเฉพาะตอนถามเท่านั้น ไม่ถูกบันทึกหรือเขียนลง log</p>
+    <label class="check"><input id="s-remember" type="checkbox"> จำ key ไว้ในเบราว์เซอร์นี้</label>
+    <p class="note">key ถูกส่งต่อไปยังผู้ให้บริการเฉพาะตอนถาม ไม่ถูกบันทึกหรือเขียนลง log</p>
     <div class="row-end">
       <button value="cancel" class="btn ghost">ยกเลิก</button>
       <button value="save" id="s-save" class="btn primary">บันทึก</button>
