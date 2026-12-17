@@ -37,7 +37,8 @@ def test_agent_stops_after_exactly_max_steps(snapshot, knowledge):
 
     provider = Endless([])
     events = list(run_agent("q", provider, snapshot, knowledge))
-    assert provider.calls == settings.max_steps == 6
+    # 6 steps, then one wrap-up call that asks for an answer without tools (the model refuses here)
+    assert settings.max_steps == 6 and provider.calls == settings.max_steps + 1
     assert "step limit" in events[-1]["text"]
 
 
