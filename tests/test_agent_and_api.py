@@ -6,6 +6,7 @@ import json
 
 import pytest
 from fastapi.testclient import TestClient
+from starlette.requests import Request
 
 from app import main
 from app.agent import run_agent
@@ -222,3 +223,93 @@ def test_server_key_unit_refunded_when_no_answer(client, monkeypatch):
     monkeypatch.setattr(main, "make_provider", lambda *a, **k: FakeProvider([final("x")]))
     client.post("/api/chat", json=body)
     assert main.server_quota.remaining() == 1
+
+
+# ------------------------------------------------------------------ abuse protection
+
+def _req(xff: str | None, host: str = "198.51.100.9"):
+    headers = [(b"x-forwarded-for", xff.encode())] if xff is not None else []
+    return Request({"type": "http", "headers": headers, "client": (host, 1234)})
+
+
+def test_client_ip_uses_the_hop_our_proxy_appended(monkeypatch):
+    import dataclasses
+    # the left part of X-Forwarded-For is whatever the client sent; Render appends the real address
+    assert main.client_ip(_req("1.2.3.4, 203.0.113.7")) == "203.0.113.7"
+    assert main.client_ip(_req("203.0.113.7")) == "203.0.113.7"
+    assert main.client_ip(_req("not-an-ip")) == "198.51.100.9"
+    assert main.client_ip(_req(None)) == "198.51.100.9"
+    two = Request({"type": "http", "client": ("198.51.100.9", 1),
+                   "headers": [(b"x-forwarded-for", b"1.2.3.4"), (b"x-forwarded-for", b"203.0.113.7")]})
+    assert main.client_ip(two) == "203.0.113.7"
+    monkeypatch.setattr(main, "settings", dataclasses.replace(main.settings, trusted_proxies=2))
+    assert main.client_ip(_req("1.2.3.4, 203.0.113.7, 10.0.0.2")) == "203.0.113.7"
+    assert main.client_ip(_req("203.0.113.7")) == "198.51.100.9"
+    monkeypatch.setattr(main, "settings", dataclasses.replace(main.settings, trusted_proxies=0))
+    assert main.client_ip(_req("1.2.3.4, 203.0.113.7")) == "198.51.100.9"
+
+
+def test_spoofed_forwarded_for_does_not_reset_the_free_trial_cap(client, monkeypatch):
+    monkeypatch.setattr(main, "make_provider", lambda *a, **k: FakeProvider([final("x")]))
+    import dataclasses
+    monkeypatch.setattr(main, "settings", dataclasses.replace(main.settings, server_provider="gemini"))
+    monkeypatch.setattr(main, "server_ip_limiter", main.RateLimiter(3, 3600))
+    body = {"question": "hi", "provider": "gemini"}
+    codes = [client.post("/api/chat", json=body, headers={"X-Forwarded-For": f"10.0.{i}.1, 203.0.113.7"}).status_code
+             for i in range(5)]
+    assert codes == [200, 200, 200, 429, 429]
+
+
+def test_rate_limiter_drops_idle_keys_and_is_bounded(monkeypatch):
+    rl = main.RateLimiter(limit=2, window_s=60, max_keys=100)
+    now = [1000.0]
+    monkeypatch.setattr(main.time, "time", lambda: now[0])
+    for i in range(500):
+        rl.allow(f"ip{i}")
+    assert len(rl.hits) <= 100 and "ip499" in rl.hits
+    now[0] += 120  # everything is idle now
+    for i in range(101):
+        rl.allow(f"new{i}")
+    assert all(k.startswith("new") for k in rl.hits) and len(rl.hits) <= 100
+    # a busy key keeps its window
+    assert rl.allow("busy") and rl.allow("busy") and not rl.allow("busy")
+
+
+def test_large_bodies_are_rejected_before_parsing(client):
+    big = json.dumps({"question": "x", "provider": "gemini", "history": [], "pad": "y" * 70_000})
+    r = client.post("/api/chat", content=big, headers={"Content-Type": "application/json", "X-LLM-Key": "k"})
+    assert r.status_code == 413
+
+    def chunks():  # no Content-Length: counted as it streams in
+        yield b'{"question": "x", "provider": "gemini", "model": "'
+        for _ in range(100):
+            yield b"z" * 1000
+        yield b'"}'
+    r = client.post("/api/chat", content=chunks(), headers={"Content-Type": "application/json", "X-LLM-Key": "k"})
+    assert r.status_code == 413
+
+
+def test_chat_rejects_unknown_fields(client):
+    r = client.post("/api/chat", json={"question": "hi", "provider": "gemini", "extra": 1}, headers={"X-LLM-Key": "k"})
+    assert r.status_code == 422
+    body = {"question": "hi", "provider": "gemini", "history": [{"role": "user", "content": "a", "x": 1}]}
+    r = client.post("/api/chat", json=body, headers={"X-LLM-Key": "k"})
+    assert r.status_code == 422
+
+
+def test_rate_limit_runs_before_the_body_is_parsed(client):
+    for _ in range(main.settings.rate_limit_requests):
+        client.post("/api/chat", content=b"not json", headers={"Content-Type": "application/json"})
+    r = client.post("/api/chat", content=b"not json", headers={"Content-Type": "application/json"})
+    assert r.status_code == 429
+
+
+def test_unreadable_snapshot_is_503_not_500(snapshot, monkeypatch, tmp_path):
+    from app.db import Snapshot
+    bad = tmp_path / "bad.duckdb"
+    bad.write_bytes(b"<!DOCTYPE html><html>rate limited</html>")
+    monkeypatch.setattr(main, "get_snapshot", lambda: Snapshot(bad))
+    c = TestClient(main.app, raise_server_exceptions=False)
+    assert c.get("/api/health").status_code == 503
+    assert c.get("/api/dashboard").status_code == 503
+    assert c.get("/api/provinces").status_code == 503
