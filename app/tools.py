@@ -18,6 +18,7 @@ from typing import Any
 
 import httpx
 
+from app.config import settings
 from app.db import QueryResult, Snapshot
 from app.rag import KnowledgeIndex
 from app.sql_guard import SqlRejected
@@ -90,6 +91,20 @@ def _run_sql(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
         out["note"] = "Result was capped at the row limit; aggregate or filter more."
     if not res.rows:
         out["note"] = "Query ran fine but returned no rows. Tell the user there is no data; do not guess."
+    return _cap_payload(out)
+
+
+def _cap_payload(out: dict[str, Any]) -> dict[str, Any]:
+    """Keep the tool result sent to the model under settings.tool_payload_bytes by dropping rows."""
+    def size(o: dict[str, Any]) -> int:
+        return len(json.dumps(o, ensure_ascii=False, default=str).encode())
+
+    if size(out) <= settings.tool_payload_bytes:
+        return out
+    while out["rows"] and size(out) > settings.tool_payload_bytes - 200:  # room for the note
+        out["rows"] = out["rows"][:-1]
+    out["note"] = (f"Result is too large to show in full: only the first {len(out['rows'])} rows are shown. "
+                   "Select fewer or shorter columns.")
     return out
 
 

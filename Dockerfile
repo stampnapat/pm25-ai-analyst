@@ -18,4 +18,6 @@ RUN mkdir -p data
 RUN useradd -m -u 1000 appuser && chown -R appuser /app
 USER appuser
 EXPOSE 7860
-CMD ["sh", "-c", "uv run --no-sync uvicorn app.main:app --host 0.0.0.0 --port ${PORT} --proxy-headers --forwarded-allow-ips='*'"]
+# No --proxy-headers: with --forwarded-allow-ips='*' uvicorn takes the LEFT-most X-Forwarded-For entry,
+# which the client writes. app.main.client_ip reads the hop our proxy appended (PM25_TRUSTED_PROXIES).
+CMD ["sh", "-c", "uv run --no-sync uvicorn app.main:app --host 0.0.0.0 --port ${PORT} --no-proxy-headers"]

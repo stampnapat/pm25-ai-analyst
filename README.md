@@ -84,11 +84,14 @@ write to.
 2. **Locked connection** (`app/db.py`): DuckDB opened `read_only`, `enable_external_access=false`,
    `lock_configuration=true`. Even a query that passed layer 1 cannot write, read files or reach the network.
    Tests prove both layers independently.
-3. **Limits**: 200-row cap, 5 s query timeout, max 6 agent steps, 2 SQL retries, then it must say it cannot answer.
+3. **Limits**: 200-row cap, 5 s query timeout, 256 MB / 2 threads per DuckDB connection, text cells cut to
+   1,024 characters and at most 64 KB of rows sent to the model, max 6 agent steps, 2 SQL retries, then it must
+   say it cannot answer.
 4. **Grounding rules** in the system prompt: numbers only from tool results; say "no data" instead of guessing;
    model (CAMS) values always labelled as estimates.
 5. **Charts from stored results only** (`make_chart` takes a `result_id`, not data).
-6. **Public-site safety**: per-IP rate limit, question length cap, keys never logged or stored server-side,
+6. **Public-site safety**: per-IP rate limit (client IP from the hop the proxy appended to `X-Forwarded-For`,
+   `PM25_TRUSTED_PROXIES`, default 1), 64 KB request body cap, question length cap, keys never logged or stored server-side,
    custom LLM base URLs disabled unless the operator opts in (prevents SSRF), all model text rendered with
    `textContent` (no HTML injection).
 
@@ -137,7 +140,7 @@ uv sync
 make snapshot          # needs Databricks access (~/.databrickscfg); or copy a snapshot.duckdb into data/
 cp .env.example .env   # add GEMINI_API_KEY (free) to skip pasting a key in the browser
 make dev               # http://localhost:8000 (PORT=8010 make dev if 8000 is taken)
-make test              # 61 tests, no network or API key needed
+make test              # 74 tests, no network or API key needed
 ```
 
 ## Deploy (free)
@@ -147,8 +150,8 @@ make test              # 61 tests, no network or API key needed
    it publishes `snapshot.duckdb` and `daily_brief.json` as `snapshot-latest` release assets.
 2. On [Render](https://render.com): **New → Web Service** → pick this repo → runtime Docker → instance
    type **Free** (or **New → Blueprint**, which reads `render.yaml`). It redeploys on every push to `main`.
-3. The container downloads the snapshot on start and every 30 minutes (`PM25_SNAPSHOT_URL`), so data
-   stays fresh without a redeploy.
+3. The container downloads the snapshot on start and checks for a new one every 30 minutes (`PM25_SNAPSHOT_URL`),
+   so data stays fresh without a redeploy. A download replaces the current file only if it is complete and opens.
 4. Optional free trial: set `PM25_SERVER_PROVIDER=gemini`, `PM25_SERVER_MODEL=gemini-3.5-flash-lite` and
    `GEMINI_API_KEY` (a key from a Google project **without billing**, so it can never cost money) in the
    service's environment. `PM25_SERVER_DAILY_LIMIT` (default 150) and `PM25_SERVER_IP_LIMIT` (10/hour) cap it.

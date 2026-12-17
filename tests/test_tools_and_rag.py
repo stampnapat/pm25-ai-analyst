@@ -109,3 +109,18 @@ def test_retrieval_top1(knowledge, query, heading_part):
 def test_unknown_tool(snapshot, knowledge):
     payload, is_error = execute(ctx_for(snapshot, knowledge), "rm_rf", {})
     assert is_error
+
+
+def test_run_sql_payload_to_model_is_capped(snapshot, knowledge):
+    import json
+
+    from app.config import settings
+    from app.tools import ToolContext, execute
+
+    ctx = ToolContext(snapshot=snapshot, knowledge=knowledge)
+    sql = "SELECT repeat('x', 4000000) AS a, repeat('y', 4000000) AS b FROM pm25_hourly LIMIT 60"
+    payload, is_error = execute(ctx, "run_sql", {"sql": sql})
+    assert not is_error
+    assert len(json.dumps(payload, ensure_ascii=False).encode()) <= settings.tool_payload_bytes
+    assert 0 < len(payload["rows"]) < 50 and "too large" in payload["note"]
+    assert len(ctx.results[payload["result_id"]].rows[0][0]) == settings.sql_cell_chars
