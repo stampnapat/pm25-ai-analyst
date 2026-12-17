@@ -1,6 +1,6 @@
 # Thai PM2.5 AI Analyst — Design Doc
 
-Status: Live (v0.1) at https://pm25-ai-analyst.onrender.com · Author: Naphat Pothibuathong · Last updated: 2026-12-15
+Status: Live (v0.1) at https://pm25-ai-analyst.onrender.com · Author: Naphat Pothibuathong · Last updated: 2026-12-17
 
 ## 1. Overview
 
@@ -18,7 +18,8 @@ Goals
 - Correct numbers: every figure in an answer comes from a tool result; measurable with an eval set.
 - Safe on the public internet: model-written SQL cannot write, read files or reach the network.
 - Provider-agnostic: Claude and Gemini behind one interface, compared on the same eval.
-- Zero running cost: no server-side API key, no per-question Databricks compute.
+- Zero running cost: the only server-side key is a Gemini free-tier key with no billing (capped per day
+  and per IP); everything else runs on the visitor's own key; no per-question Databricks compute.
 - Built in 2 weeks, by one person.
 
 Non-goals
@@ -69,8 +70,13 @@ Decisions
 
 - 30 cases, 8 categories (14 text-to-SQL, chart, knowledge, forecast, why, no-data, out-of-scope,
   safety). Gold answers come from `gold_sql` run at eval time on the same snapshot.
-- Deterministic grading: numbers within ±2% (min ±0.15), province names in Thai or English, required
-  and forbidden tools, keyword checks. No LLM judge, so results are reproducible and cheap.
+- Deterministic grading (`evals/grader.py`): numbers within ±2% (min ±0.15) after dates, times and
+  constants (PM2.5, N95, 37.5) are removed, and next to their province when the row has one; province
+  names matched as whole words in Thai or English; required tools must succeed at least once; forbidden
+  tools and SQL; keyword and regex checks. A NULL gold value fails as "case needs updating". No LLM
+  judge, so results are reproducible and cheap.
+- Provider errors (429/5xx/network) are retried; a case still failing after the retries is reported
+  as skipped and left out of the pass rate.
 - Report: pass rate by category, p50/p95 latency, tokens incl. cache reads, tool errors self-corrected.
 - CI checks that every gold query still runs (`--check-gold`) after each snapshot refresh.
 - Retrieval is tested separately (top-1 section for 6 queries) so a change to embeddings can be
@@ -94,10 +100,10 @@ Decisions
 |---|---|---|
 | 1 | Snapshot export, SQL guard, tools, agent loop, Claude + Gemini adapters | Done |
 | 1 | Dashboard API + front end from the mockup | Done |
-| 1 | Eval set (30 cases) + runner + 60 unit/API tests | Done |
+| 1 | Eval set (30 cases) + runner + unit/API tests (105 now) | Done |
 | 2 | RAG over PCD/WHO notes, weather + forecast tools | Done |
 | 2 | Daily brief, refresh workflow, Docker, CI | Done |
-| 2 | Eval on Gemini (30/30), deploy on Render, 3-hourly refresh live | Done |
+| 2 | Eval on Gemini (30/30 with the first grader; 29/30 after the stricter grader), deploy on Render, 3-hourly refresh live | Done |
 | Next | Eval on Claude, harder eval cases, demo GIF | To do |
 
 ## 8. Risks & Open Questions

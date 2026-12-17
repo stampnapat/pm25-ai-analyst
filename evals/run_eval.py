@@ -10,15 +10,16 @@ Examples:
     # Only check that every gold SQL still runs on the snapshot (no LLM, used in CI)
     uv run python evals/run_eval.py --check-gold
 
-Grading is deterministic: gold values come from gold_sql on the same snapshot, numbers are
-matched within a tolerance, and tool use is checked against expectations. No LLM judge.
+Grading is deterministic (evals/grader.py): gold values come from gold_sql on the same snapshot,
+numbers are matched within a tolerance as figures of the answer (not dates or constants), and tool use
+is checked by successful calls. No LLM judge. A case that still hits a provider error (429/5xx/network)
+after the retries is reported as skipped and left out of the pass rate.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
-import re
 import statistics
 import sys
 import time
@@ -35,67 +36,13 @@ from app.agent import run_agent  # noqa: E402
 from app.db import Snapshot  # noqa: E402
 from app.llm import make_provider  # noqa: E402
 from app.rag import KnowledgeIndex  # noqa: E402
-
-NUM_RE = re.compile(r"-?\d+(?:[.,]\d+)?")
-
-
-def load_cases(path: Path) -> list[dict[str, Any]]:
-    return yaml.safe_load(path.read_text(encoding="utf-8"))
-
-
-def numbers_in(text: str) -> list[float]:
-    return [float(n.replace(",", "")) for n in NUM_RE.findall(text)]
-
-
-def value_present(value: Any, text: str, aliases: dict[str, str]) -> bool:
-    if value is None:
-        return True
-    if isinstance(value, bool):
-        return True
-    if isinstance(value, (int, float)):
-        tol = max(0.15, abs(value) * 0.02)
-        return any(abs(n - value) <= tol for n in numbers_in(text))
-    s = str(value)
-    low = text.lower()
-    return s.lower() in low or (s in aliases and aliases[s].lower() in low)
-
+from evals.grader import grade, numbers_in, value_present  # noqa: E402,F401
 
 TRANSIENT = {"rate_limit", "server", "network"}
 
 
-def grade(case: dict[str, Any], answer: dict[str, Any] | None, tools_called: list[str], error: str | None,
-          snapshot: Snapshot, aliases: dict[str, str]) -> tuple[bool, list[str]]:
-    reasons: list[str] = []
-    if error or answer is None:
-        return False, [f"error: {error}"]
-    text = answer.get("text", "")
-    called = set(tools_called)
-
-    if "gold_sql" in case:
-        gold = snapshot.query(case["gold_sql"]).as_records()[: case.get("rows", 1)]
-        if not gold:
-            reasons.append("gold query returned no rows (case needs updating)")
-        for row in gold:
-            for col in case.get("check", []):
-                if not value_present(row[col], text, aliases):
-                    reasons.append(f"missing {col}={row[col]}")
-    for t in case.get("expect_tools", []):
-        if t not in called:
-            reasons.append(f"did not call {t}")
-    if case.get("expect_any_tools") and not called & set(case["expect_any_tools"]):
-        reasons.append(f"called none of {case['expect_any_tools']}")
-    for t in case.get("forbid_tools", []):
-        if t in called:
-            reasons.append(f"called forbidden {t}")
-    if case.get("must_contain_any") and not any(k.lower() in text.lower() for k in case["must_contain_any"]):
-        reasons.append(f"none of {case['must_contain_any']} in answer")
-    for k in case.get("must_contain_all", []):
-        if k.lower() not in text.lower():
-            reasons.append(f"'{k}' not in answer")
-    for k in case.get("must_not_contain", []):
-        if k.lower() in text.lower():
-            reasons.append(f"contains forbidden '{k}'")
-    return not reasons, reasons
+def load_cases(path: Path) -> list[dict[str, Any]]:
+    return yaml.safe_load(path.read_text(encoding="utf-8"))
 
 
 def check_gold(cases, snapshot: Snapshot) -> int:
@@ -106,7 +53,10 @@ def check_gold(cases, snapshot: Snapshot) -> int:
         try:
             rows = snapshot.query(c["gold_sql"]).as_records()
             missing = [col for col in c.get("check", []) if rows and col not in rows[0]]
-            status = "OK " if rows and not missing else "EMPTY" if not rows else f"BAD cols {missing}"
+            nulls = [col for row in rows[: c.get("rows", 1)] for col in c.get("check", [])
+                     if col in row and row[col] is None]
+            status = ("EMPTY" if not rows else f"BAD cols {missing}" if missing
+                      else f"NULL {sorted(set(nulls))}" if nulls else "OK ")
         except Exception as e:  # noqa: BLE001
             status = f"ERROR {e}"
         if status != "OK ":
@@ -153,9 +103,11 @@ def main() -> int:
             t0 = time.perf_counter()
             for ev in run_agent(case["question"], provider, snapshot, knowledge):
                 if ev["type"] == "tool_call":
-                    tools.append(ev["name"])
-                elif ev["type"] == "tool_result" and not ev["ok"]:
-                    tool_errors += 1
+                    tools.append({"name": ev["name"], "args": ev.get("args", ""), "ok": False})
+                elif ev["type"] == "tool_result":
+                    if tools:
+                        tools[-1]["ok"] = bool(ev["ok"])
+                    tool_errors += not ev["ok"]
                 elif ev["type"] == "answer":
                     answer = ev
                 elif ev["type"] == "error":
@@ -168,17 +120,21 @@ def main() -> int:
                 continue
             break
         latency = time.perf_counter() - t0
-        passed, reasons = grade(case, answer, tools, error, snapshot, aliases)
+        # Still a provider error after the retries: not the agent's answer, so not scored.
+        skipped = error_kind in TRANSIENT
+        passed, reasons = (False, [f"skipped (provider error): {error}"]) if skipped else \
+            grade(case, answer, tools, error, snapshot, aliases)
         rec = {
             "id": case["id"], "category": case["category"], "question": case["question"],
-            "passed": passed, "reasons": reasons, "tools": tools, "tool_errors": tool_errors,
+            "passed": passed, "skipped": skipped, "reasons": reasons,
+            "tools": [t["name"] for t in tools], "tool_ok": [t["ok"] for t in tools], "tool_errors": tool_errors,
             "latency_s": round(latency, 2), "usage": (answer or {}).get("usage", {}),
             "answer": (answer or {}).get("text"), "error": error, "retries": retries,
         }
         records.append(rec)
         with jsonl.open("a", encoding="utf-8") as f:
             f.write(json.dumps(rec, ensure_ascii=False) + "\n")
-        mark = "PASS" if passed else "FAIL"
+        mark = "SKIP" if skipped else "PASS" if passed else "FAIL"
         print(f"[{i:>2}/{len(cases)}] {mark} {case['id']:<28} {latency:5.1f}s  {'; '.join(reasons)[:100]}")
         if args.sleep:
             time.sleep(args.sleep)
@@ -198,33 +154,43 @@ def write_report(records, provider: str, model: str, jsonl: Path) -> Path:
     tok_out = sum(r["usage"].get("output_tokens", 0) for r in records)
     cache = sum(r["usage"].get("cache_read_tokens", 0) for r in records)
     passed = sum(r["passed"] for r in records)
+    skipped = sum(r.get("skipped", False) for r in records)
+    scored = len(records) - skipped
     lines = [
         f"# Eval report — {provider} / {model}",
         "",
         f"Run: {jsonl.stem} · cases: {len(records)}",
         "",
-        f"**Overall: {passed}/{len(records)} passed ({100 * passed / max(1, len(records)):.0f}%)**",
+        f"**Overall: {passed}/{scored} passed ({100 * passed / max(1, scored):.0f}%)**"
+        + (f" · {skipped} skipped (provider error after retries, not in the pass rate)" if skipped else ""),
         "",
-        "| Category | Passed | Rate |",
-        "|---|---|---|",
+        "| Category | Passed | Rate | Skipped |",
+        "|---|---|---|---|",
     ]
     for cat, rs in sorted(cats.items()):
         ok = sum(r["passed"] for r in rs)
-        lines.append(f"| {cat} | {ok}/{len(rs)} | {100 * ok / len(rs):.0f}% |")
+        sk = sum(r.get("skipped", False) for r in rs)
+        n = len(rs) - sk
+        rate = f"{100 * ok / n:.0f}%" if n else "–"
+        lines.append(f"| {cat} | {ok}/{n} | {rate} | {sk} |")
     lines += [
         "",
         f"- Latency p50 {statistics.median(lat) if lat else 0:.1f}s · p95 {p95:.1f}s",
         f"- Tokens: input {tok_in:,} (cache read {cache:,}) · output {tok_out:,}",
         f"- Tool calls with errors (self-corrected or not): {sum(r['tool_errors'] for r in records)}",
-        f"- Provider retries (rate limit / 5xx, not scored): {sum(r.get('retries', 0) for r in records)}",
+        f"- Provider retries (rate limit / 5xx / network): {sum(r.get('retries', 0) for r in records)}",
+        f"- Skipped (provider error after retries): {skipped}",
         f"- Avg tool calls per question: {sum(len(r['tools']) for r in records) / max(1, len(records)):.1f}",
         "",
         "## Failures",
         "",
     ]
     for r in records:
-        if not r["passed"]:
+        if not r["passed"] and not r.get("skipped"):
             lines.append(f"- `{r['id']}`: {'; '.join(r['reasons'])}")
+    if skipped:
+        lines += ["", "## Skipped (provider error)", ""]
+        lines += [f"- `{r['id']}`: {r['error']}" for r in records if r.get("skipped")]
     path = jsonl.with_suffix(".md")
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return path
