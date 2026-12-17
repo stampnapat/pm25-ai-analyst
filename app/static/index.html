@@ -137,13 +137,14 @@
     <label class="check"><input id="s-remember" type="checkbox"> จำ key ไว้ในเบราว์เซอร์นี้</label>
     <p class="note">key ถูกส่งต่อไปยังผู้ให้บริการเฉพาะตอนถาม ไม่ถูกบันทึกหรือเขียนลง log</p>
     <div class="row-end">
-      <button value="cancel" class="btn ghost">ยกเลิก</button>
-      <button value="save" id="s-save" class="btn primary">บันทึก</button>
+      <button type="button" value="cancel" id="s-cancel" class="btn ghost">ยกเลิก</button>
+      <button type="submit" value="save" id="s-save" class="btn primary">บันทึก</button>
     </div>
   </form>
 </dialog>
 
 <script src="/static/charts.js"></script>
+<script src="/static/chat-util.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>
