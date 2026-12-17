@@ -49,7 +49,7 @@ flowchart LR
     subgraph Lakehouse["Databricks (existing project)"]
         G[(Gold + Silver tables<br/>hourly job)]
     end
-    subgraph Refresh["GitHub Actions · every 3h"]
+    subgraph Refresh["GitHub Actions · scheduled every 3h"]
         E[export_snapshot.py<br/>SQL warehouse → DuckDB]
         B[daily_brief.py<br/>agent, once a day]
     end
@@ -73,8 +73,8 @@ flowchart LR
 ```
 
 **Why a DuckDB snapshot instead of querying Databricks live?** The Free Edition warehouse has a
-daily quota and a cold start of several seconds. The Gold layer is small (~4 MB), so copying it every
-3 hours gives sub-100 ms queries, zero cost per question, and a file the agent physically cannot
+daily quota and a cold start of several seconds. The Gold layer is small (~4 MB), so copying it on a
+3-hour schedule gives sub-100 ms queries, zero cost per question, and a file the agent physically cannot
 write to.
 
 ## Guardrails (defence in depth)
@@ -140,7 +140,7 @@ uv sync
 make snapshot          # needs Databricks access (~/.databrickscfg); or copy a snapshot.duckdb into data/
 cp .env.example .env   # add GEMINI_API_KEY (free) to skip pasting a key in the browser
 make dev               # http://localhost:8000 (PORT=8010 make dev if 8000 is taken)
-make test              # 74 tests, no network or API key needed
+make test              # 122 tests, no network or API key needed
 ```
 
 ## Deploy (free)
@@ -175,7 +175,7 @@ app/
 knowledge/           curated PCD / WHO / haze notes used for RAG
 scripts/             export_snapshot.py, daily_brief.py
 evals/               questions.yaml, run_eval.py
-tests/               synthetic snapshot fixture, 61 tests
+tests/               synthetic snapshot fixture, 122 tests
 docs/DESIGN.md       design decisions and trade-offs
 docs/eval/           latest eval report
 docs/ui-mockup.html  original UI design the front end was built from

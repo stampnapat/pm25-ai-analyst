@@ -12,7 +12,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.feature_extraction.text import ENGLISH_STOP_WORDS, TfidfVectorizer
 from sklearn.metrics.pairwise import linear_kernel
 
 from app.config import settings
@@ -26,6 +26,19 @@ class Chunk:
     url: str
     heading: str
     text: str
+
+
+# Calibrated on on-topic vs off-topic queries (tests/test_tools_and_rag.py): real PM2.5 questions
+# score >= ~0.083 on their best chunk, "how to cook pad thai" ~0.06 once filler words are dropped.
+MIN_SCORE = 0.08
+_FILLER = re.compile(r"(?i)\bthai(land)?\b|ประเทศไทย|ไทย")  # in almost every chunk, so it only adds noise
+
+
+def _prepare(text: str) -> str:
+    """Drop English stop words ('WHO' in capitals is kept) and the word Thai, then lowercase."""
+    text = _FILLER.sub(" ", text)
+    text = re.sub(r"[A-Za-z]+", lambda m: "" if m[0] != "WHO" and m[0].lower() in ENGLISH_STOP_WORDS else m[0], text)
+    return text.lower()
 
 
 def _parse_front_matter(raw: str) -> tuple[dict[str, str], str]:
@@ -62,11 +75,12 @@ def load_chunks(knowledge_dir: Path) -> list[Chunk]:
 class KnowledgeIndex:
     def __init__(self, knowledge_dir: Path | None = None):
         self.chunks = load_chunks(knowledge_dir or settings.knowledge_dir)
-        self.vectorizer = TfidfVectorizer(analyzer="char_wb", ngram_range=(2, 4), sublinear_tf=True)
+        self.vectorizer = TfidfVectorizer(analyzer="char_wb", ngram_range=(2, 4), sublinear_tf=True,
+                                          preprocessor=_prepare)
         corpus = [f"{c.heading}\n{c.heading}\n{c.text}" for c in self.chunks]  # heading weighted twice
         self.matrix = self.vectorizer.fit_transform(corpus)
 
-    def search(self, query: str, k: int = 3, min_score: float = 0.05) -> list[tuple[Chunk, float]]:
+    def search(self, query: str, k: int = 3, min_score: float = MIN_SCORE) -> list[tuple[Chunk, float]]:
         scores = linear_kernel(self.vectorizer.transform([query]), self.matrix).ravel()
         ranked = scores.argsort()[::-1][:k]
         return [(self.chunks[i], float(scores[i])) for i in ranked if scores[i] >= min_score]

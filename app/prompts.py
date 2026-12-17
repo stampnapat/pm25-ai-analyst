@@ -12,7 +12,8 @@ from app.db import Snapshot
 TABLE_NOTES: dict[str, str] = {
     "pm25_hourly": "Hourly station readings (measured, Air4Thai). Stale/NULL readings already removed. "
                    "Use for last-24h averages, hourly trends, intraday peaks.",
-    "station_latest": "Latest reading per station (one row per station) with pm25_level band text.",
+    "station_latest": "Readings from the last 3 h only (one row per station) with pm25_level band text. "
+                      "Stations not reporting in that window are absent; check measured_at.",
     "station_daily": "Daily average and max per station. exceeds_standard = pm25_avg > 37.5. "
                      "is_complete_day = enough hours that day.",
     "province_daily": "Daily average per province (mean of its stations). n_stations_exceed = stations over "
@@ -21,7 +22,8 @@ TABLE_NOTES: dict[str, str] = {
                             "Not measurements. Use for history before live collection began.",
     "model_province_season": "MODEL summary per province, season (season_th) and season_year.",
     "measured_vs_model": "Per station and day: measured vs model daily PM2.5 and their difference.",
-    "dim_date": "Calendar: Thai month/day names, holidays, seasons (season_th), is_haze_season.",
+    "dim_date": "Calendar: Thai month/day names, holidays, seasons (season_th), is_haze_season. "
+                "Weekly grouping must use (iso_year, iso_week), not (year, iso_week).",
     "stations": "Current station list: names, province, type (GROUND/BKK/MOBILE), lat/lon.",
     "provinces": "One row per province: province_th (exact spelling used in all tables), province_en, "
                  "centroid lat/lon, n_stations.",

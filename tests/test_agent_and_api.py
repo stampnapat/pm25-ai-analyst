@@ -123,6 +123,24 @@ def test_dashboard_unknown_province_falls_back_to_bangkok(client):
     assert d["province"]["province_th"] == "กรุงเทพฯ"
 
 
+def test_dashboard_province_without_recent_data_stays_selected(client):
+    d = client.get("/api/dashboard", params={"province": "นครราชสีมา"}).json()
+    assert d["province"]["province_th"] == "นครราชสีมา" and d["province"]["status"] == "no_recent_data"
+
+
+def test_health_reports_snapshot_age(client):
+    h = client.get("/api/health").json()
+    assert h["ok"] and h["latest_measured_at"] == "2026-12-15 10:00:00"
+    assert h["latest_reading_age_hours"] > 0 and "export_age_hours" in h
+
+
+def test_prompt_notes_on_station_latest_and_iso_weeks(snapshot):
+    from app.prompts import build_system_prompt
+    prompt = build_system_prompt(snapshot)
+    assert "last 3 h only" in prompt and "check measured_at" in prompt
+    assert "(iso_year, iso_week)" in prompt and "iso_year bigint" in prompt
+
+
 def test_chat_requires_key(client):
     r = client.post("/api/chat", json={"question": "hi", "provider": "gemini"})
     assert r.status_code == 400
