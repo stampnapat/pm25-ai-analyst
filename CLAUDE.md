@@ -28,7 +28,7 @@ make snapshot       # re-export from Databricks (needs ~/.databrickscfg)
 ## Deploy and data refresh
 
 - Render (`render.yaml`, `autoDeploy: true` on `main`): **merging to main deploys the live site**. Use a PR.
-- `.github/workflows/refresh-snapshot.yml` runs every 3 h (cron `25 */3`, after the lakehouse's hourly :15 job). It exports the snapshot, checks the gold evals, and uploads a Release asset. The app downloads it via `PM25_SNAPSHOT_URL`.
+- `.github/workflows/refresh-snapshot.yml` is scheduled every 3 h (cron `25 */3`), but GitHub often skips or delays scheduled runs (on 2026-12-15/16 only 3 of 12 ran, up to 12 h apart). It exports the snapshot, checks the gold evals, and uploads a Release asset. The app downloads it via `PM25_SNAPSHOT_URL`.
 - A column or table renamed in the lakehouse breaks `EXPORTS` here. Check `export_snapshot.py` whenever the lakehouse Gold/Silver schema changes.
 
 ## Rules that are easy to break
