@@ -22,6 +22,9 @@ PRESETS: dict[str, dict[str, Any]] = {
         "base_url": "https://generativelanguage.googleapis.com/v1beta/openai/",
         "default_model": "gemini-3.5-flash-lite",
         "models": ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.8-flash"],
+        # Tried once when the chosen model answers 5xx (Google returns 503 "model overloaded"
+        # on the free tier at busy hours). Each model has its own capacity.
+        "fallbacks": {"gemini-3.5-flash-lite": "gemini-3.5-flash", "gemini-3.5-flash": "gemini-3.5-flash-lite"},
         "env_key": "GEMINI_API_KEY",
     },
     "ollama": {
@@ -57,11 +60,13 @@ class OpenAICompatProvider:
 
         self.name = preset
         self.model = model or cfg.get("default_model") or ""
+        self.fallback_model = cfg.get("fallbacks", {}).get(self.model)
         if not self.model:
             raise LLMError("Model name is required for a custom endpoint.", "config")
         key = api_key or (os.environ.get(cfg["env_key"]) if cfg.get("env_key") else None) or "not-needed"
+        # The SDK retries 408/429/5xx and connection errors with exponential backoff.
         self.client = openai.OpenAI(
-            api_key=key, base_url=base_url or cfg.get("base_url"), timeout=60.0, max_retries=1
+            api_key=key, base_url=base_url or cfg.get("base_url"), timeout=60.0, max_retries=3
         )
         self.tools: list[dict[str, Any]] = []
         self.messages: list[dict[str, Any]] = []
@@ -75,11 +80,28 @@ class OpenAICompatProvider:
         self.messages += [{"role": m["role"], "content": m["content"]} for m in history]
         self.messages.append({"role": "user", "content": user_text})
 
-    def step(self) -> StepResult:
+    def _create(self):
         try:
-            resp = self.client.chat.completions.create(
+            return self.client.chat.completions.create(
                 model=self.model, messages=self.messages, tools=self.tools, tool_choice="auto"
             )
+        except openai.InternalServerError:
+            # Still 5xx after the SDK retries. Switch model only before the model has answered in
+            # this conversation: later turns carry Gemini thought signatures tied to the model.
+            if not self.fallback_model or any(m.get("role") == "assistant" for m in self.messages):
+                raise
+            self.model, self.fallback_model = self.fallback_model, None
+            return self.client.chat.completions.create(
+                model=self.model, messages=self.messages, tools=self.tools, tool_choice="auto"
+            )
+
+    def step(self) -> StepResult:
+        try:
+            resp = self._create()
+        except openai.InternalServerError as e:
+            raise LLMError(
+                f"{self.name} ไม่ว่างชั่วคราว ({e.status_code}) ลองถามใหม่อีกครั้งในอีกสักครู่", "server"
+            ) from e
         except openai.AuthenticationError as e:
             raise LLMError(f"{self.name} API key ไม่ถูกต้อง (invalid API key)", "auth") from e
         except openai.PermissionDeniedError as e:
