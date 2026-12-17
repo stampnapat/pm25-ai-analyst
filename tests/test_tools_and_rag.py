@@ -109,3 +109,30 @@ def test_retrieval_top1(knowledge, query, heading_part):
 def test_unknown_tool(snapshot, knowledge):
     payload, is_error = execute(ctx_for(snapshot, knowledge), "rm_rf", {})
     assert is_error
+
+
+def test_sources_found_whatever_the_table_case(snapshot, knowledge):
+    ctx = ctx_for(snapshot, knowledge)
+    _, is_error = execute(ctx, "run_sql", {"sql": "SELECT avg(pm25) FROM PM25_HOURLY"})
+    assert not is_error and "air4thai" in ctx.sources
+    execute(ctx, "run_sql", {"sql": "SELECT avg(pm25_model_avg) FROM Model_Province_Daily"})
+    assert "cams" in ctx.sources
+
+
+def test_sources_ignore_table_names_inside_strings(snapshot, knowledge):
+    ctx = ctx_for(snapshot, knowledge)
+    execute(ctx, "run_sql", {"sql": "SELECT 'model_province_daily' AS label, count(*) FROM provinces"})
+    assert ctx.sources == {}
+
+
+def test_unexpected_tool_failure_is_a_tool_error(snapshot, knowledge):
+    ctx = ctx_for(snapshot, knowledge)
+    execute(ctx, "run_sql", {"sql": "SELECT province_th, avg(pm25) v FROM pm25_hourly GROUP BY 1"})
+    payload, is_error = execute(ctx, "make_chart", {"result_id": "r1", "type": "bar", "y": "v", "title": "t"})
+    assert is_error and "make_chart failed" in payload["error"]
+
+
+def test_weather_reply_without_expected_keys_is_a_tool_error(snapshot, knowledge):
+    ctx = ctx_for(snapshot, knowledge, lambda r: httpx.Response(200, json={"unexpected": True}))
+    payload, is_error = execute(ctx, "get_weather", {"province": "เชียงใหม่"})
+    assert is_error and "get_weather failed" in payload["error"]

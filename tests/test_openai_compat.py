@@ -61,3 +61,35 @@ def test_both_models_overloaded_gives_a_retry_message():
 
 def test_sdk_retries_5xx_before_giving_up():
     assert OpenAICompatProvider("gemini", api_key="k").client.max_retries == 3
+
+
+def test_history_from_earlier_questions_does_not_block_the_fallback():
+    # Plain-text history turns carry no thought signatures, so the first step may still switch model.
+    seen = []
+    p = provider([(503, OVERLOADED), (200, OK)], seen)
+    p.start("system", [], [{"role": "user", "content": "q1"}, {"role": "assistant", "content": "a1"}], "q2")
+    assert p.step().text == "ตอบแล้ว"
+    assert seen == ["gemini-3.5-flash-lite", "gemini-3.5-flash"]
+
+
+def test_empty_choices_is_a_provider_error():
+    body = {**OK, "choices": []}
+    with pytest.raises(LLMError) as err:
+        provider([(200, body)], []).step()
+    assert err.value.kind == "server"
+
+
+@pytest.mark.parametrize("arguments", ['["a"]', '"select 1"', "5", "null"])
+def test_tool_arguments_that_are_not_an_object_are_a_parse_error(arguments):
+    body = {**OK, "choices": [{"index": 0, "finish_reason": "tool_calls", "message": {
+        "role": "assistant", "content": None,
+        "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "run_sql", "arguments": arguments}}]}}]}
+    call = provider([(200, body)], []).step().tool_calls[0]
+    assert call.arguments is None and "JSON object" in call.parse_error
+
+
+def test_cached_tokens_reported_like_anthropic():
+    body = {**OK, "usage": {"prompt_tokens": 1000, "completion_tokens": 5, "total_tokens": 1005,
+                            "prompt_tokens_details": {"cached_tokens": 800}}}
+    usage = provider([(200, body)], []).step().usage
+    assert usage == {"input_tokens": 200, "output_tokens": 5, "cache_read_tokens": 800}

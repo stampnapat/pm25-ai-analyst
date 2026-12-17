@@ -70,6 +70,7 @@ class OpenAICompatProvider:
         )
         self.tools: list[dict[str, Any]] = []
         self.messages: list[dict[str, Any]] = []
+        self.answered = False  # set once the model has replied in this conversation (pins the model)
 
     def start(self, system: str, tools: list[Tool], history: list[dict[str, str]], user_text: str) -> None:
         self.tools = [
@@ -79,6 +80,7 @@ class OpenAICompatProvider:
         self.messages = [{"role": "system", "content": system}]
         self.messages += [{"role": m["role"], "content": m["content"]} for m in history]
         self.messages.append({"role": "user", "content": user_text})
+        self.answered = False
 
     def _create(self):
         try:
@@ -87,8 +89,9 @@ class OpenAICompatProvider:
             )
         except openai.InternalServerError:
             # Still 5xx after the SDK retries. Switch model only before the model has answered in
-            # this conversation: later turns carry Gemini thought signatures tied to the model.
-            if not self.fallback_model or any(m.get("role") == "assistant" for m in self.messages):
+            # this question: its replies carry Gemini thought signatures tied to the model. Plain-text
+            # history turns from earlier questions carry none, so they do not pin the model.
+            if not self.fallback_model or self.answered:
                 raise
             self.model, self.fallback_model = self.fallback_model, None
             return self.client.chat.completions.create(
@@ -120,26 +123,38 @@ class OpenAICompatProvider:
         except openai.APIConnectionError as e:
             raise LLMError(f"เชื่อมต่อ {self.name} ไม่ได้ (connection error)", "network") from e
 
+        if not resp.choices:
+            raise LLMError(f"{self.name} ตอบกลับว่างเปล่า ลองถามใหม่อีกครั้ง (empty response)", "server")
         choice = resp.choices[0]
         msg = choice.message
         # model_dump keeps provider extras (e.g. Gemini thought signatures) that must be echoed back.
         self.messages.append(msg.model_dump(exclude_none=True))
+        self.answered = True
         calls: list[ToolCall] = []
         for tc in msg.tool_calls or []:
             try:
                 args = json.loads(tc.function.arguments or "{}")
-                calls.append(ToolCall(id=tc.id, name=tc.function.name, arguments=args))
             except json.JSONDecodeError as e:
                 calls.append(ToolCall(id=tc.id, name=tc.function.name, arguments=None, parse_error=str(e)))
+                continue
+            if not isinstance(args, dict):
+                err = f"arguments must be a JSON object, got {type(args).__name__}"
+                calls.append(ToolCall(id=tc.id, name=tc.function.name, arguments=None, parse_error=err))
+                continue
+            calls.append(ToolCall(id=tc.id, name=tc.function.name, arguments=args))
         stop = {"stop": "end", "tool_calls": "tool_use", "length": "max_tokens", "content_filter": "refusal"}.get(
             choice.finish_reason or "", "other"
         )
         if calls:
             stop = "tool_use"
+        # prompt_tokens includes cached tokens; input_tokens is the uncached part (see StepResult.usage).
         u = resp.usage
+        details = getattr(u, "prompt_tokens_details", None)
+        cached = getattr(details, "cached_tokens", 0) or 0
         usage = {
-            "input_tokens": getattr(u, "prompt_tokens", 0) or 0,
+            "input_tokens": max(0, (getattr(u, "prompt_tokens", 0) or 0) - cached),
             "output_tokens": getattr(u, "completion_tokens", 0) or 0,
+            "cache_read_tokens": cached,
         }
         return StepResult(text=msg.content or "", tool_calls=calls, stop=stop, usage=usage)
 

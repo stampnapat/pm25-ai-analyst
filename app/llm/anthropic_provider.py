@@ -13,6 +13,23 @@ DEFAULT_MODEL = "claude-opus-5-5"
 MODELS = ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"]
 # Models that accept the server-side refusal fallback (Haiku has none).
 FALLBACK_MODELS = {"claude-opus-5-5", "claude-sonnet-5-5", "claude-opus-5", "claude-fable-5-2", "claude-fable-5-1"}
+# Blocks from the declining model that must not be echoed back once a later model took over.
+# https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback#continuing-the-conversation
+_DROP_BEFORE_FALLBACK = {"thinking", "redacted_thinking", "connector_text", "tool_use"}
+
+
+def _after_fallback(content: list[Any]) -> tuple[list[Any], list[Any]]:
+    """Split a turn at its last `fallback` block: (content to echo back, blocks the serving model wrote).
+
+    Before the last fallback block, thinking/connector_text and client tool_use blocks belong to the
+    model that declined, so they are dropped from the stored turn (and the cut-off tool calls are not
+    run). Text and the fallback block itself stay where they were, as the docs require.
+    """
+    last = max((i for i, b in enumerate(content) if b.type == "fallback"), default=-1)
+    if last < 0:
+        return content, content
+    kept = [b for b in content[:last] if b.type not in _DROP_BEFORE_FALLBACK] + content[last:]
+    return kept, content[last + 1:]
 
 
 class AnthropicProvider:
@@ -65,10 +82,12 @@ class AnthropicProvider:
         except anthropic.APIConnectionError as e:
             raise LLMError("เชื่อมต่อ Claude API ไม่ได้ (connection error)", "network") from e
 
-        # Pass the full content back unchanged (thinking and fallback blocks included).
-        self.messages.append({"role": "assistant", "content": resp.content})
-        text = "".join(b.text for b in resp.content if b.type == "text")
-        calls = [ToolCall(id=b.id, name=b.name, arguments=dict(b.input)) for b in resp.content if b.type == "tool_use"]
+        # Pass the content back as received (thinking and fallback blocks included), minus the declined
+        # model's blocks before a fallback. Text and tool calls come only from the model that served the turn.
+        content, served = _after_fallback(list(resp.content))
+        self.messages.append({"role": "assistant", "content": content})
+        text = "".join(b.text for b in served if b.type == "text")
+        calls = [ToolCall(id=b.id, name=b.name, arguments=dict(b.input)) for b in served if b.type == "tool_use"]
         stop = {"end_turn": "end", "tool_use": "tool_use", "max_tokens": "max_tokens", "refusal": "refusal"}.get(
             resp.stop_reason or "", "other"
         )

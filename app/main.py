@@ -89,6 +89,13 @@ class DailyQuota:
             self.used += 1
             return True
 
+    def refund(self) -> None:
+        """Give back a unit taken today when the question got no answer (e.g. Gemini 503)."""
+        today = time.strftime("%Y-%m-%d", time.gmtime(time.time() + 7 * 3600))
+        with self.lock:
+            if today == self.day and self.used > 0:
+                self.used -= 1
+
     def remaining(self) -> int:
         today = time.strftime("%Y-%m-%d", time.gmtime(time.time() + 7 * 3600))
         return self.limit if today != self.day else max(0, self.limit - self.used)
@@ -182,19 +189,29 @@ def chat(req: ChatRequest, request: Request, x_llm_key: str | None = Header(defa
     if req.provider not in PROVIDERS:
         raise HTTPException(400, "Unknown provider")
 
+    on_server_key = api_key is None
     try:
         provider = make_provider(req.provider, api_key=api_key, model=model)
     except LLMError as e:
+        if on_server_key:
+            server_quota.refund()
         raise HTTPException(400, e.user_message) from e
 
     history = [t.model_dump() for t in req.history]
 
     def stream() -> Iterator[str]:
+        answered = False
         try:
             for event in run_agent(req.question, provider, get_snapshot(), get_index(), history, http=_http):
+                answered = answered or event["type"] == "answer"
                 yield _sse(event)
         except Exception:  # never leak internals (or the key) to the client
             yield _sse({"type": "error", "message": "Server error while answering.", "kind": "server"})
+        finally:
+            # A free-trial question only costs a unit once it is answered: a provider error (503,
+            # rate limit) or a dropped stream gives it back.
+            if on_server_key and not answered:
+                server_quota.refund()
         yield _sse({"type": "done"})
 
     return StreamingResponse(stream(), media_type="text/event-stream",

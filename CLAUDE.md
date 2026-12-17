@@ -36,7 +36,8 @@ make snapshot       # re-export from Databricks (needs ~/.databrickscfg)
 - Numbers in answers come only from tool results. `make_chart` takes a `result_id`, never raw data. Label CAMS/Open-Meteo values as model estimates.
 - Never log or store user API keys. Custom base URLs stay off unless `PM25_ALLOW_CUSTOM_BASE_URL=1` (SSRF).
 - Render all model text with `textContent`, never `innerHTML`.
-- Limits live in `app/config.py`: 6 steps, 2 SQL retries, 200 rows, 5 s query timeout. Free trial: `PM25_SERVER_DAILY_LIMIT` (150/day) and a per-IP cap.
+- Limits live in `app/config.py`: 6 steps (tools asked for on the last step are not run; one wrap-up call asks for an answer instead), 2 SQL retries, 200 rows, 5 s query timeout. Free trial: `PM25_SERVER_DAILY_LIMIT` (150/day, a unit is given back when the question gets no answer) and a per-IP cap.
+- Usage: `input_tokens` is uncached input for every provider; cache reads are in `cache_read_tokens`.
 - Gemini: pass the assistant message back with `model_dump` (thought signatures). Do not switch models mid-conversation.
 - `gemini API error (503)` means Google is overloaded, not a bug here. It is retried, then falls back to another model.
 - Tests must not need network or keys. Fake HTTP with `httpx.MockTransport`.

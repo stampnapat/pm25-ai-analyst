@@ -11,18 +11,22 @@ from __future__ import annotations
 
 import difflib
 import json
+import logging
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
 import httpx
+import sqlglot
+from sqlglot import exp
 
 from app.db import QueryResult, Snapshot
 from app.rag import KnowledgeIndex
 from app.sql_guard import SqlRejected
 
 ROWS_SHOWN_TO_MODEL = 50
+log = logging.getLogger(__name__)
 
 SOURCES = {
     "air4thai": {"label": "Air4Thai · กรมควบคุมมลพิษ", "url": "http://air4thai.pcd.go.th/webV3/"},
@@ -74,9 +78,10 @@ def _run_sql(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
     result_id = f"r{len(ctx.results) + 1}"
     ctx.results[result_id] = res
     ctx.sql_log.append({"sql": sql, "result_id": result_id, "rows": len(res.rows)})
-    if any(t in sql for t in ("model_province", "measured_vs_model")):
+    tables = _table_names(sql)
+    if any(t.startswith("model_province") or t == "measured_vs_model" for t in tables):
         ctx.sources["cams"] = SOURCES["cams"]
-    if any(t in sql for t in ("pm25_hourly", "station_", "province_daily", "measured_vs_model")):
+    if any(t in ("pm25_hourly", "province_daily", "measured_vs_model") or t.startswith("station_") for t in tables):
         ctx.sources["air4thai"] = SOURCES["air4thai"]
     out: dict[str, Any] = {
         "result_id": result_id,
@@ -91,6 +96,14 @@ def _run_sql(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
     if not res.rows:
         out["note"] = "Query ran fine but returned no rows. Tell the user there is no data; do not guess."
     return out
+
+
+def _table_names(sql: str) -> set[str]:
+    """Lowercased table names in a query that already passed the guard (so it parses)."""
+    try:
+        return {t.name.lower() for t in sqlglot.parse_one(sql, read="duckdb").find_all(exp.Table) if t.name}
+    except sqlglot.errors.SqlglotError:
+        return set()
 
 
 RUN_SQL = Tool(
@@ -356,7 +369,8 @@ TOOLS_BY_NAME = {t.name: t for t in ALL_TOOLS}
 
 
 def execute(ctx: ToolContext, name: str, args: dict[str, Any]) -> tuple[dict[str, Any], bool]:
-    """Run a tool. Returns (payload, is_error). Never raises for expected failures."""
+    """Run a tool. Returns (payload, is_error). Never raises: a bug in one tool call goes back to the
+    model as an error it can work around, instead of ending the whole answer stream."""
     tool = TOOLS_BY_NAME.get(name)
     if tool is None:
         return {"error": f"Unknown tool '{name}'."}, True
@@ -366,3 +380,7 @@ def execute(ctx: ToolContext, name: str, args: dict[str, Any]) -> tuple[dict[str
         return tool.handler(ctx, args), False
     except ToolError as e:
         return {"error": str(e)}, True
+    except Exception as e:
+        log.exception("tool %s failed", name)
+        return {"error": f"Tool {name} failed ({type(e).__name__}: {str(e)[:200]}). Fix the arguments or answer "
+                          "without this tool."}, True

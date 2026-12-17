@@ -169,3 +169,56 @@ def test_server_key_daily_quota(client, monkeypatch):
     # a visitor's own key is not counted against the server quota
     assert client.post("/api/chat", json=body, headers={"X-LLM-Key": "own-key"}).status_code == 200
     assert client.get("/api/config").json()["server_remaining_today"] == 0
+
+
+def test_tools_asked_for_on_the_last_step_are_not_run(snapshot, knowledge, tmp_path, monkeypatch):
+    monkeypatch.setattr("app.agent.settings", main.settings.__class__(trace_dir=tmp_path, max_steps=2))
+    provider = FakeProvider([call("search_knowledge", query="a"), call("run_sql", sql="SELECT 1"),
+                             final("ตอบจากข้อมูลที่มี")])
+    events = list(run_agent("q", provider, snapshot, knowledge))
+    assert [e["type"] for e in events] == ["tool_call", "tool_result", "answer"]
+    assert events[-1]["text"] == "ตอบจากข้อมูลที่มี" and events[-1]["sql"] == []
+    name, content, is_error = provider.received[-1]
+    assert name == "run_sql" and is_error and "not run" in content
+    assert events[-1]["usage"]["input_tokens"] == 250  # the wrap-up call is counted
+
+
+def test_bad_tool_arguments_do_not_end_the_stream(client, tmp_path, monkeypatch):
+    monkeypatch.setattr("app.agent.settings", main.settings.__class__(trace_dir=tmp_path))
+    monkeypatch.setattr(main, "make_provider", lambda *a, **k: FakeProvider([
+        call("run_sql", sql="SELECT province_th, avg(pm25) v FROM pm25_hourly GROUP BY 1"),
+        call("make_chart", result_id="r1", type="bar", y="v", title="t"),  # x missing
+        final("ตอบโดยไม่มีกราฟ"),
+    ]))
+    r = client.post("/api/chat", json={"question": "q", "provider": "gemini"}, headers={"X-LLM-Key": "k"})
+    events = [json.loads(line[6:]) for line in r.text.split("\n\n") if line.startswith("data: ")]
+    assert events[3] == {"type": "tool_result", "name": "make_chart", "ok": False,
+                         "summary": events[3]["summary"]} and "make_chart failed" in events[3]["summary"]
+    assert events[-2]["type"] == "answer" and events[-2]["text"] == "ตอบโดยไม่มีกราฟ"
+
+
+def test_trace_written_when_the_agent_crashes(snapshot, knowledge, tmp_path, monkeypatch):
+    monkeypatch.setattr("app.agent.settings", main.settings.__class__(trace_dir=tmp_path))
+    provider = FakeProvider([RuntimeError("boom")])
+    with pytest.raises(RuntimeError):
+        list(run_agent("q", provider, snapshot, knowledge))
+    trace = json.loads(next(tmp_path.glob("*.jsonl")).read_text().splitlines()[-1])
+    assert trace["error"] == "internal error (RuntimeError)"
+
+
+def test_non_dict_arguments_preview():
+    from app.agent import _preview
+    assert _preview(["a"]) == "['a']" and _preview(None) == ""
+
+
+def test_server_key_unit_refunded_when_no_answer(client, monkeypatch):
+    import dataclasses
+    monkeypatch.setattr(main, "settings", dataclasses.replace(main.settings, server_provider="gemini"))
+    monkeypatch.setattr(main, "server_quota", main.DailyQuota(2))
+    body = {"question": "hi", "provider": "gemini"}
+    monkeypatch.setattr(main, "make_provider", lambda *a, **k: FakeProvider([LLMError("gemini ไม่ว่าง (503)", "server")]))
+    assert '"type": "error"' in client.post("/api/chat", json=body).text
+    assert main.server_quota.remaining() == 2
+    monkeypatch.setattr(main, "make_provider", lambda *a, **k: FakeProvider([final("x")]))
+    client.post("/api/chat", json=body)
+    assert main.server_quota.remaining() == 1

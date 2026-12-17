@@ -26,6 +26,8 @@ class StepResult:
     text: str
     tool_calls: list[ToolCall]
     stop: str  # "end" | "tool_use" | "max_tokens" | "refusal" | "other"
+    # Same meaning for every provider (Anthropic's): input_tokens counts only uncached input;
+    # cache_read_tokens / cache_write_tokens are reported separately, so total input is their sum.
     usage: dict[str, int] = field(default_factory=dict)
 
 
