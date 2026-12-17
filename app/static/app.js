@@ -310,12 +310,14 @@
       if (key) headers['X-LLM-Key'] = key;
       const resp = await fetch('/api/chat', {
         method: 'POST', headers,
-        body: JSON.stringify({ question, provider: s.provider, model: s.model || null, history: state.history.slice(-8) }),
+        body: JSON.stringify({ question, provider: s.provider, model: s.model || null,
+          history: window.PMChatUtil.historyForRequest(state.history) }),
       });
       if (!resp.ok) {
         const err = await resp.json().catch(() => ({}));
-        if (resp.status === 429 && !key) { state.pending = question; openSettings(err.detail); }
-        throw new Error(err.detail || `HTTP ${resp.status}`);
+        const msg = window.PMChatUtil.errorText(resp.status, err);
+        if (resp.status === 429 && !key) { state.pending = question; openSettings(msg); }
+        throw new Error(msg);
       }
       const reader = resp.body.getReader();
       const dec = new TextDecoder();
@@ -417,7 +419,9 @@
     $('hero-form').addEventListener('submit', (e) => { e.preventDefault(); ask($('hero-ask').value); });
     $('open-settings').addEventListener('click', () => openSettings());
     $('s-provider').addEventListener('change', (e) => fillModels(e.target.value));
-    $('settings-form').addEventListener('submit', (e) => { if (e.submitter && e.submitter.value === 'save') saveSettings(); });
+    // Save is the form's only submit button, so Enter in the key field saves instead of cancelling.
+    $('settings-form').addEventListener('submit', (e) => { if (!e.submitter || e.submitter.value === 'save') saveSettings(); });
+    $('s-cancel').addEventListener('click', () => $('settings').close('cancel'));
     await loadDashboard();
     setInterval(loadDashboard, 10 * 60 * 1000);
   }
