@@ -9,18 +9,19 @@ Design rules:
 
 from __future__ import annotations
 
-import difflib
 import json
 import logging
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta
 from typing import Any
 
 import httpx
 import sqlglot
 from sqlglot import exp
 
+from app import provinces as prov_table
 from app.config import settings
 from app.db import QueryResult, Snapshot
 from app.rag import KnowledgeIndex
@@ -90,12 +91,15 @@ def _run_sql(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
         "row_count": len(res.rows),
         "rows": res.rows[:ROWS_SHOWN_TO_MODEL],
     }
+    notes = []
     if len(res.rows) > ROWS_SHOWN_TO_MODEL:
-        out["note"] = f"Only the first {ROWS_SHOWN_TO_MODEL} rows are shown; charts can use all {len(res.rows)}."
+        notes.append(f"Only the first {ROWS_SHOWN_TO_MODEL} rows are shown; charts can use all {len(res.rows)}.")
     if res.truncated:
-        out["note"] = "Result was capped at the row limit; aggregate or filter more."
+        notes.append("Result was capped at the row limit, so rows are missing; aggregate or filter more.")
     if not res.rows:
-        out["note"] = "Query ran fine but returned no rows. Tell the user there is no data; do not guess."
+        notes.append("Query ran fine but returned no rows. Tell the user there is no data; do not guess.")
+    if notes:
+        out["note"] = " ".join(notes)
     return _cap_payload(out)
 
 
@@ -106,10 +110,11 @@ def _cap_payload(out: dict[str, Any]) -> dict[str, Any]:
 
     if size(out) <= settings.tool_payload_bytes:
         return out
-    while out["rows"] and size(out) > settings.tool_payload_bytes - 200:  # room for the note
+    while out["rows"] and size(out) > settings.tool_payload_bytes - 400:  # room for the notes
         out["rows"] = out["rows"][:-1]
-    out["note"] = (f"Result is too large to show in full: only the first {len(out['rows'])} rows are shown. "
-                   "Select fewer or shorter columns.")
+    note = (f"Result is too large to show in full: only the first {len(out['rows'])} rows are shown. "
+            "Select fewer or shorter columns.")
+    out["note"] = f"{out['note']} {note}" if out.get("note") else note
     return out
 
 
@@ -150,6 +155,9 @@ def _make_chart(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
     if rid not in ctx.results:
         raise ToolError(f"Unknown result_id '{rid}'. Use one returned by run_sql: {sorted(ctx.results)}.")
     res = ctx.results[rid]
+    if res.truncated:
+        raise ToolError(f"Result {rid} was capped at the row limit, so a chart would miss data. "
+                        "Aggregate first (e.g. daily averages or fewer provinces), then chart the new result.")
     ctype = args.get("type")
     if ctype not in CHART_TYPES:
         raise ToolError(f"type must be one of {CHART_TYPES}.")
@@ -249,26 +257,32 @@ SEARCH_KNOWLEDGE = Tool(
 
 # ---------------------------------------------------------------- weather + forecast (Open-Meteo)
 
-_PROVINCE_ALIASES = {
-    "กรุงเทพ": "กรุงเทพฯ", "กรุงเทพมหานคร": "กรุงเทพฯ", "กทม": "กรุงเทพฯ", "กทม.": "กรุงเทพฯ",
-    "bkk": "กรุงเทพฯ", "bangkok": "กรุงเทพฯ", "โคราช": "นครราชสีมา",
-}
 _cache: dict[str, tuple[float, Any]] = {}
 CACHE_TTL_S = 1800
 
 
 def resolve_province(snapshot: Snapshot, name: str) -> dict[str, Any]:
+    """Exact lookup in the 77-province table (plus aliases); no fuzzy guessing."""
+    th = prov_table.canonical(name)
+    if th is None:
+        raise ToolError(f"Unknown province '{name}'. Use a Thai province name from the provinces table.")
     rows = snapshot.query("SELECT province_th, province_en, lat, lon FROM provinces").as_records()
-    raw = name.strip().removeprefix("จังหวัด").removeprefix("จ.").strip()
-    key = _PROVINCE_ALIASES.get(raw.lower(), raw)
     for r in rows:
-        if key == r["province_th"] or key.lower() == (r["province_en"] or "").lower():
-            return r
-    names = {r["province_th"]: r for r in rows} | {(r["province_en"] or "").lower(): r for r in rows}
-    match = difflib.get_close_matches(key.lower() if key.isascii() else key, list(names), n=1, cutoff=0.6)
-    if match:
-        return names[match[0]]
-    raise ToolError(f"Unknown province '{name}'. Use a name from the provinces table.")
+        if prov_table.canonical(r["province_th"]) == th:  # snapshot spelling can differ in mark order
+            return {**r, "province_en": prov_table.ENGLISH[th]}
+    raise ToolError(f"No station data for province {th} ({prov_table.ENGLISH[th]}) in the snapshot. "
+                    "Tell the user; do not use another province instead.")
+
+
+def _anchor_day(ctx: ToolContext, args: dict[str, Any]) -> date:
+    """Day to centre weather on: the 'date' argument, else the snapshot's latest reading (not the wall clock)."""
+    if raw := args.get("date"):
+        try:
+            return date.fromisoformat(str(raw)[:10])
+        except ValueError as e:
+            raise ToolError("date must be YYYY-MM-DD.") from e
+    latest = ctx.snapshot.query("SELECT max(measured_at) FROM pm25_hourly").rows[0][0]
+    return datetime.fromisoformat(str(latest)).date() if latest else date.today()
 
 
 def _get_json(ctx: ToolContext, url: str, params: dict[str, Any]) -> dict[str, Any]:
@@ -309,15 +323,20 @@ def _blocks(times: list[str], cols: dict[str, list[float | None]], hours: int = 
 
 def _get_weather(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
     prov = resolve_province(ctx.snapshot, str(args.get("province", "")))
-    data = _get_json(ctx, "https://api.open-meteo.com/v1/forecast", {
+    day = _anchor_day(ctx, args)
+    # one day either side of the anchor day; the forecast API keeps ~3 months of past days, older needs the archive
+    old = (date.today() - day).days > 80
+    url = "https://archive-api.open-meteo.com/v1/archive" if old else "https://api.open-meteo.com/v1/forecast"
+    data = _get_json(ctx, url, {
         "latitude": prov["lat"], "longitude": prov["lon"], "timezone": "Asia/Bangkok",
         "hourly": "wind_speed_10m,boundary_layer_height,relative_humidity_2m,precipitation",
-        "past_days": 1, "forecast_days": 2,
+        "start_date": (day - timedelta(days=1)).isoformat(), "end_date": (day + timedelta(days=1)).isoformat(),
     })
     h = data["hourly"]
     ctx.sources["weather"] = SOURCES["weather"]
     return {
         "province": prov["province_th"],
+        "days": f"{(day - timedelta(days=1)).isoformat()} to {(day + timedelta(days=1)).isoformat()}",
         "note": "6-hour blocks, local time. Low boundary layer height (mixing height) and low wind trap PM2.5.",
         "blocks": _blocks(h["time"], {
             "wind_kmh": h["wind_speed_10m"],
@@ -331,12 +350,16 @@ def _get_weather(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
 GET_WEATHER = Tool(
     name="get_weather",
     description=(
-        "Weather for a province from yesterday to tomorrow in 6-hour blocks: wind speed, boundary layer "
-        "(mixing) height, humidity, rain. Use it to explain why PM2.5 rose or fell."
+        "Weather for a province in 6-hour blocks over 3 days centred on a date (default: the latest "
+        "reading's day): wind speed, boundary layer (mixing) height, humidity, rain. Use it to explain why "
+        "PM2.5 rose or fell; pass date for a question about a specific day."
     ),
     parameters={
         "type": "object",
-        "properties": {"province": {"type": "string", "description": "Province in Thai or English."}},
+        "properties": {
+            "province": {"type": "string", "description": "Province in Thai or English."},
+            "date": {"type": "string", "description": "Optional day to centre on, YYYY-MM-DD."},
+        },
         "required": ["province"],
         "additionalProperties": False,
     },
@@ -346,9 +369,10 @@ GET_WEATHER = Tool(
 
 def _get_forecast(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
     prov = resolve_province(ctx.snapshot, str(args.get("province", "")))
+    day = _anchor_day(ctx, args)
     data = _get_json(ctx, "https://air-quality-api.open-meteo.com/v1/air-quality", {
         "latitude": prov["lat"], "longitude": prov["lon"], "timezone": "Asia/Bangkok",
-        "hourly": "pm2_5", "forecast_days": 4,
+        "hourly": "pm2_5", "start_date": day.isoformat(), "end_date": (day + timedelta(days=3)).isoformat(),
     })
     times, vals = data["hourly"]["time"], data["hourly"]["pm2_5"]
     days: dict[str, list[float]] = {}
@@ -368,10 +392,16 @@ def _get_forecast(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
 
 GET_PM25_FORECAST = Tool(
     name="get_pm25_forecast",
-    description="Daily PM2.5 forecast for the next 3–4 days for a province from the CAMS model (via Open-Meteo).",
+    description=(
+        "Daily PM2.5 from the CAMS model (via Open-Meteo) for a province: 4 days starting at a date "
+        "(default: the latest reading's day), so it covers the next 3 days."
+    ),
     parameters={
         "type": "object",
-        "properties": {"province": {"type": "string", "description": "Province in Thai or English."}},
+        "properties": {
+            "province": {"type": "string", "description": "Province in Thai or English."},
+            "date": {"type": "string", "description": "Optional first day, YYYY-MM-DD."},
+        },
         "required": ["province"],
         "additionalProperties": False,
     },

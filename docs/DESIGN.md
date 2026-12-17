@@ -38,7 +38,9 @@ Browser ◀── SSE ── FastAPI ── agent loop ── LLM adapter (Claud
 
 Decisions
 - **DuckDB snapshot, not live Databricks.** Free Edition has a daily quota and a warehouse cold start;
-  the Gold layer is ~4 MB. A file copy gives fast, free, read-only queries. Cost: data up to 3 h old.
+  the Gold layer is ~4 MB. A file copy gives fast, free, read-only queries. Cost: data is a few hours old. The refresh is
+  scheduled every 3 h, but GitHub often skips or delays scheduled runs; a run fails when the latest reading
+  is more than 6 h old, and `/api/health` reports the snapshot age.
 - **FastAPI + hand-written HTML/JS, not Streamlit** (changed from the first plan). The UI design was
   already made as an HTML mockup; Streamlit could not match it, and SSE streaming of tool steps is
   simpler in a plain page.

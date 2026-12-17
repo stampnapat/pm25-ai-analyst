@@ -35,19 +35,36 @@
     return `${Number(day)}/${Number(m)}/${Number(y) + 543 - 2500} ${t.slice(0, 5)} น.`;
   }
 
+  const fmt1 = (v) => Number(v).toFixed(1);
+
   function renderHero(p) {
-    document.body.dataset.level = p.level.level;
     $('hero-place').textContent = p.province_th;
-    $('hero-pill').textContent = p.level.name;
-    $('hero-num').textContent = Math.round(p.avg_24h);
-    $('hero-label').textContent = `ค่าเฉลี่ย 24 ชั่วโมง · ${p.n_stations} สถานี`;
-    $('hero-advice').textContent = p.level.advice;
     $('trend-title').textContent = `ค่ารายชั่วโมง ${p.province_th}`;
+    if (p.status === 'no_recent_data') {
+      // no reading within 3 h of the latest data: say so instead of showing another province
+      $('hero-pill').textContent = 'ไม่มีข้อมูลล่าสุด';
+      $('hero-num').textContent = '–';
+      $('hero-label').textContent = p.last_measured_at
+        ? `สถานีในจังหวัดนี้ไม่ได้รายงานค่า · ค่าล่าสุดเมื่อ ${fmtTime(p.last_measured_at)}`
+        : 'สถานีในจังหวัดนี้ไม่ได้รายงานค่า';
+      $('hero-advice').textContent = '';
+      $('hero-delta').textContent = '';
+      $('bars').replaceChildren();
+      $('bar-labels').replaceChildren();
+      return;
+    }
+    document.body.dataset.level = p.level.level;
+    $('hero-pill').textContent = p.level.name;
+    $('hero-num').textContent = fmt1(p.avg_24h);
+    $('hero-label').textContent = p.status === 'partial'
+      ? `ค่าเฉลี่ยจากข้อมูล ${p.hours_with_data} จาก 24 ชั่วโมง (ไม่ครบ) · ${p.n_stations} สถานี`
+      : `ค่าเฉลี่ย 24 ชั่วโมง · ${p.n_stations} สถานี`;
+    $('hero-advice').textContent = p.level.advice;
     if (p.delta === null || p.delta === undefined) {
       $('hero-delta').textContent = '';
     } else {
       const dir = p.delta > 0 ? 'สูงขึ้น' : p.delta < 0 ? 'ลดลง' : 'เท่าเดิม';
-      $('hero-delta').textContent = `${dir} ${Math.abs(p.delta)} µg/m³ เมื่อเทียบกับ 24 ชั่วโมงก่อนหน้า (${p.avg_prev_24h} µg/m³)`;
+      $('hero-delta').textContent = `${dir} ${fmt1(Math.abs(p.delta))} µg/m³ เมื่อเทียบกับ 24 ชั่วโมงก่อนหน้า (${fmt1(p.avg_prev_24h)} µg/m³)`;
     }
 
     const bars = $('bars');
@@ -65,7 +82,7 @@
         b.style.height = `${Math.max(2, (h.pm25 / max) * 220)}px`;
         b.style.background = tone(levelOf(h.pm25));
       }
-      b.title = `${h.hour.slice(11, 16)} · ${h.pm25 === null ? 'ไม่มีข้อมูล' : h.pm25 + ' µg/m³'}`;
+      b.title = `${h.hour.slice(11, 16)} · ${h.pm25 === null ? 'ไม่มีข้อมูล' : fmt1(h.pm25) + ' µg/m³'} · ${h.n_stations} สถานี`;
       bars.appendChild(b);
     });
     const labels = $('bar-labels');
@@ -90,7 +107,7 @@
       small.textContent = `${r.n_stations} สถานี`;
       name.appendChild(small);
       tr.appendChild(name);
-      tr.appendChild(td('rank-v', r.pm25));
+      tr.appendChild(td('rank-v', fmt1(r.pm25)));
       const barTd = td('rank-bar');
       const track = document.createElement('div'); track.className = 'track';
       const fill = document.createElement('div');
@@ -98,7 +115,7 @@
       fill.style.background = tone(r.level.level);
       fill.title = r.level.name;
       track.appendChild(fill); barTd.appendChild(track); tr.appendChild(barTd);
-      tr.appendChild(td('rank-d', r.delta === null ? '–' : (r.delta > 0 ? '+' : r.delta < 0 ? '−' : '') + Math.abs(r.delta)));
+      tr.appendChild(td('rank-d', r.delta === null ? '–' : (r.delta > 0 ? '+' : r.delta < 0 ? '−' : '') + fmt1(Math.abs(r.delta))));
       tr.addEventListener('click', () => selectProvince(r.province_th));
       body.appendChild(tr);
     });

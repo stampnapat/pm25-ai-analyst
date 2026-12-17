@@ -78,6 +78,8 @@ def test_snapshot_swap_does_not_break_running_queries(snapshot_path, tmp_path):
     path = tmp_path / "s.duckdb"
     shutil.copy(snapshot_path, path)
     snap = Snapshot(path)
+    n_prov = snap.query("SELECT count(*) FROM provinces").rows[0][0]
+    n_hourly = snap.query("SELECT count(*) FROM pm25_hourly").rows[0][0]
 
     def replace():
         tmp = tmp_path / "s.duckdb.download"
@@ -93,9 +95,9 @@ def test_snapshot_swap_does_not_break_running_queries(snapshot_path, tmp_path):
         rel = cur.execute("SELECT station_id FROM pm25_hourly")
         old = snap._cur
         replace()
-        assert snap.query("SELECT count(*) FROM provinces").rows == [[4]]  # reads the new file
+        assert snap.query("SELECT count(*) FROM provinces").rows == [[n_prov + 1]]  # reads the new file
         assert snap._cur is not old and old.retired
-        assert len(rel.fetchall()) == 288  # the in-flight cursor still reads
+        assert len(rel.fetchall()) == n_hourly  # the in-flight cursor still reads
     with pytest.raises(duckdb.ConnectionException):  # closed once its last user finished
         old.con.execute("SELECT 1")
 
@@ -103,5 +105,5 @@ def test_snapshot_swap_does_not_break_running_queries(snapshot_path, tmp_path):
     good = snap._cur
     path.write_bytes(b"<html>not a database</html>")
     os.utime(path, (path.stat().st_atime + 50, path.stat().st_mtime + 50))
-    assert snap.query("SELECT count(*) FROM provinces").rows == [[4]] and snap._cur is good
+    assert snap.query("SELECT count(*) FROM provinces").rows == [[n_prov + 1]] and snap._cur is good
     assert sorted(p.name for p in tmp_path.iterdir()) == ["s.duckdb"]  # no leftover links
