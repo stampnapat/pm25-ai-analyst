@@ -140,7 +140,7 @@ uv sync
 make snapshot          # needs Databricks access (~/.databrickscfg); or copy a snapshot.duckdb into data/
 cp .env.example .env   # add GEMINI_API_KEY (free) to skip pasting a key in the browser
 make dev               # http://localhost:8000 (PORT=8010 make dev if 8000 is taken)
-make test              # 122 tests, no network or API key needed
+make test              # 158 tests, no network or API key needed
 ```
 
 ## Deploy (free)
@@ -175,7 +175,7 @@ app/
 knowledge/           curated PCD / WHO / haze notes used for RAG
 scripts/             export_snapshot.py, daily_brief.py
 evals/               questions.yaml, run_eval.py
-tests/               synthetic snapshot fixture, 122 tests
+tests/               synthetic snapshot fixture, 158 tests
 docs/DESIGN.md       design decisions and trade-offs
 docs/eval/           latest eval report
 docs/ui-mockup.html  original UI design the front end was built from

@@ -105,5 +105,5 @@ def test_snapshot_swap_does_not_break_running_queries(snapshot_path, tmp_path):
     good = snap._cur
     path.write_bytes(b"<html>not a database</html>")
     os.utime(path, (path.stat().st_atime + 50, path.stat().st_mtime + 50))
-    assert snap.query("SELECT count(*) FROM provinces").rows == [[4]] and snap._cur is good
+    assert snap.query("SELECT count(*) FROM provinces").rows == [[n_prov + 1]] and snap._cur is good
     assert sorted(p.name for p in tmp_path.iterdir()) == ["s.duckdb"]  # no leftover links
