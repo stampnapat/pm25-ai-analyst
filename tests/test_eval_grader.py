@@ -19,6 +19,12 @@ def test_gold_sql_runs_on_fixture_schema(snapshot):
             assert all(col in rows[0] for col in c.get("check", [])) if rows else True, c["id"]
 
 
+def test_top_station_gold_ignores_stale_rows(snapshot):
+    gold = next(c for c in CASES if c["id"] == "sql_top_station_latest")["gold_sql"]
+    stale = snapshot.query("SELECT name_th FROM station_latest WHERE province_th = 'นครราชสีมา'").rows[0][0]
+    assert snapshot.query(gold).rows[0][0] != stale  # its 03:00 reading is 7 h older than the latest
+
+
 def test_value_present_tolerance_and_aliases():
     assert value_present(31.24, "ค่าเฉลี่ย 31.2 µg/m³", ALIASES)
     assert value_present(31.2, "about 31 µg/m³", ALIASES)  # 2% tolerance

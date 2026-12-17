@@ -53,7 +53,10 @@
 - id: sql_top_station_latest
   category: sql
   question: สถานีไหนมีค่า PM2.5 ล่าสุดสูงที่สุด
-  gold_sql: SELECT name_th, pm25 FROM station_latest ORDER BY pm25 DESC LIMIT 1
+  gold_sql: |
+    SELECT name_th, pm25 FROM station_latest
+    WHERE measured_at > (SELECT max(measured_at) FROM pm25_hourly) - INTERVAL 3 HOUR
+    ORDER BY pm25 DESC LIMIT 1
   check: [pm25]
   expect_tools: [run_sql]
 

@@ -10,6 +10,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
-      - run: uv sync --frozen
+      - run: uv sync --frozen --extra export   # export tests use the Databricks SDK types
       - run: uv run ruff check .
       - run: uv run pytest -q

@@ -115,7 +115,7 @@ def index() -> FileResponse:
 def health() -> dict[str, Any]:
     try:
         m = dash.meta(get_snapshot())
-        return {"ok": True, "latest_measured_at": m["latest_measured_at"]}
+        return {"ok": True, "latest_measured_at": m["latest_measured_at"], **dash.snapshot_age(m)}
     except FileNotFoundError:
         return JSONResponse({"ok": False, "error": "snapshot missing"}, status_code=503)
 

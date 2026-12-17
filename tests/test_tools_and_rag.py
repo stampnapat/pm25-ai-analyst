@@ -1,7 +1,13 @@
 import httpx
 import pytest
 
+from app import tools
 from app.tools import ToolContext, ToolError, execute, resolve_province
+
+
+@pytest.fixture(autouse=True)
+def _fresh_http_cache():
+    tools._cache.clear()
 
 
 def ctx_for(snapshot, knowledge, handler=None):
@@ -13,7 +19,7 @@ def test_run_sql_returns_result_id_and_source(snapshot, knowledge):
     ctx = ctx_for(snapshot, knowledge)
     payload, is_error = execute(ctx, "run_sql", {"sql": "SELECT province_th, avg(pm25) v FROM pm25_hourly GROUP BY 1"})
     assert not is_error
-    assert payload["result_id"] == "r1" and payload["row_count"] == 3
+    assert payload["result_id"] == "r1" and payload["row_count"] == 5
     assert "air4thai" in ctx.sources
 
 
@@ -40,7 +46,7 @@ def test_chart_uses_stored_rows_only(snapshot, knowledge):
     })
     assert not is_error
     chart = ctx.charts[0]
-    assert {s["name"] for s in chart["series"]} == {"กรุงเทพฯ", "เชียงใหม่", "ขอนแก่น"}
+    assert {s["name"] for s in chart["series"]} == {"กรุงเทพฯ", "เชียงใหม่", "ขอนแก่น", "นครราชสีมา", "ลำปาง"}
     assert chart["standard_line"] == 37.5
 
 
@@ -56,24 +62,47 @@ def test_chart_validation(snapshot, knowledge, args, msg):
     assert is_error and msg in payload["error"]
 
 
+def test_chart_refuses_a_capped_result(snapshot, knowledge):
+    ctx = ctx_for(snapshot, knowledge)
+    payload, _ = execute(ctx, "run_sql", {"sql": "SELECT measured_at, province_th, pm25 FROM pm25_hourly"})
+    assert "first 50 rows" in payload["note"] and "capped" in payload["note"]  # both notes kept
+    payload, is_error = execute(ctx, "make_chart", {
+        "result_id": "r1", "type": "line", "x": "measured_at", "y": "pm25", "series": "province_th", "title": "t",
+    })
+    assert is_error and "Aggregate first" in payload["error"] and not ctx.charts
+
+
 @pytest.mark.parametrize("name,expected", [
-    ("กรุงเทพมหานคร", "กรุงเทพฯ"), ("Bangkok", "กรุงเทพฯ"), ("กทม", "กรุงเทพฯ"),
+    ("กรุงเทพมหานคร", "กรุงเทพฯ"), ("Bangkok", "กรุงเทพฯ"), ("กทม", "กรุงเทพฯ"), ("BKK", "กรุงเทพฯ"),
     ("จังหวัดเชียงใหม่", "เชียงใหม่"), ("chiang mai", "เชียงใหม่"), ("Khon Kaen", "ขอนแก่น"),
+    ("Korat", "นครราชสีมา"), ("โคราช", "นครราชสีมา"), ("Pattaya", "ชลบุรี"), ("Hat Yai", "สงขลา"),
+    ("Chonburi", "ชลบุรี"), ("Rayong", "ระยอง"), ("Pattani", "ปัตตานี"),
+    ("กาฬสินธุ์", "กาฬสินธ์ุ"),  # correct mark order in, the snapshot's own spelling out
 ])
 def test_resolve_province(snapshot, name, expected):
     assert resolve_province(snapshot, name)["province_th"] == expected
 
 
-def test_resolve_unknown_province(snapshot):
-    with pytest.raises(ToolError):
-        resolve_province(snapshot, "Atlantis")
+@pytest.mark.parametrize("name", ["Ranong", "Phang Nga", "Mae Sot", "Trat", "Phayao"])
+def test_resolve_province_without_stations_is_an_error_not_a_neighbour(snapshot, name):
+    with pytest.raises(ToolError, match="No station data"):
+        resolve_province(snapshot, name)
+
+
+@pytest.mark.parametrize("name", ["Atlantis", "Nakhon", "Paris"])
+def test_resolve_unknown_province(snapshot, name):
+    with pytest.raises(ToolError, match="Unknown province"):
+        resolve_province(snapshot, name)
 
 
 def test_weather_summarised_into_blocks(snapshot, knowledge):
     times = [f"2026-12-14T{h:02d}:00" for h in range(24)] + [f"2026-12-15T{h:02d}:00" for h in range(24)]
 
+    seen = []
+
     def handler(request):
-        assert request.url.host == "api.open-meteo.com"
+        seen.append(request.url.params)
+        assert request.url.host.endswith("open-meteo.com")
         n = len(times)
         return httpx.Response(200, json={"hourly": {
             "time": times, "wind_speed_10m": [3.0] * n, "boundary_layer_height": [150.0] * n,
@@ -85,6 +114,23 @@ def test_weather_summarised_into_blocks(snapshot, knowledge):
     assert not is_error and payload["province"] == "ขอนแก่น"
     assert len(payload["blocks"]) == 8
     assert payload["blocks"][0]["boundary_layer_height_m"] == {"min": 150, "max": 150}
+    # anchored to the snapshot's latest reading (2026-12-15), not the wall clock
+    assert (seen[0]["start_date"], seen[0]["end_date"]) == ("2026-12-14", "2026-12-16")
+    execute(ctx, "get_weather", {"province": "Khon Kaen", "date": "2026-12-01"})
+    assert (seen[1]["start_date"], seen[1]["end_date"]) == ("2026-11-30", "2026-12-02")
+    payload, is_error = execute(ctx, "get_weather", {"province": "Khon Kaen", "date": "yesterday"})
+    assert is_error and "YYYY-MM-DD" in payload["error"]
+
+
+def test_forecast_starts_at_the_latest_reading(snapshot, knowledge):
+    seen = []
+
+    def handler(request):
+        seen.append(request.url.params)
+        return httpx.Response(200, json={"hourly": {"time": ["2026-12-15T00:00"], "pm2_5": [30.0]}})
+
+    payload, is_error = execute(ctx_for(snapshot, knowledge, handler), "get_pm25_forecast", {"province": "เชียงใหม่"})
+    assert not is_error and (seen[0]["start_date"], seen[0]["end_date"]) == ("2026-12-15", "2026-12-18")
 
 
 def test_weather_outage_is_a_tool_error(snapshot, knowledge):
@@ -104,6 +150,23 @@ def test_weather_outage_is_a_tool_error(snapshot, knowledge):
 def test_retrieval_top1(knowledge, query, heading_part):
     hits = knowledge.search(query)
     assert hits and heading_part in hits[0][0].heading
+
+
+@pytest.mark.parametrize("query,heading_part", [
+    ("PM2.5 อันตรายต่อสุขภาพอย่างไร", "Why PM2.5 matters"),  # English chunk, Thai question
+    ("interim target 4 คือเท่าไร", "interim targets"),
+    ("AQI bands", "ระดับดัชนีคุณภาพอากาศ"),
+    ("สีส้มหมายถึงอะไร", "ระดับดัชนีคุณภาพอากาศ"),
+    ("Thai standard vs WHO", "Comparing the Thai standard"),
+])
+def test_retrieval_real_questions_still_hit(knowledge, query, heading_part):
+    hits = knowledge.search(query)
+    assert hits and heading_part in hits[0][0].heading
+
+
+@pytest.mark.parametrize("query", ["how to cook pad thai", "ราคาทองวันนี้", "ฟุตบอลไทย", "Bitcoin price"])
+def test_retrieval_off_topic_returns_nothing(knowledge, query):
+    assert knowledge.search(query) == []
 
 
 def test_unknown_tool(snapshot, knowledge):

@@ -1,4 +1,5 @@
-# Every 3 hours: export the lakehouse Gold layer to DuckDB and publish it as a release asset.
+# Scheduled every 3 hours (GitHub often skips or delays scheduled runs, so nothing here assumes a
+# fixed cadence): export the lakehouse Gold layer to DuckDB and publish it as a release asset.
 # The deployed app downloads it (PM25_SNAPSHOT_URL), so no redeploy is needed.
 # Secrets: DATABRICKS_HOST, DATABRICKS_TOKEN, DATABRICKS_WAREHOUSE_ID; optional GEMINI_API_KEY for the brief.
 name: Refresh snapshot
@@ -10,9 +11,14 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: refresh-snapshot
+  cancel-in-progress: false
+
 jobs:
   refresh:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     env:
       DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
       DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
@@ -32,12 +38,20 @@ jobs:
           DATABRICKS_HOST="$host" DATABRICKS_TOKEN="$token" uv run --extra export python scripts/export_snapshot.py
       - name: Check gold SQL still runs
         run: uv run python evals/run_eval.py --check-gold
-      - name: Daily brief (once a day, ~07:30 Bangkok)
-        if: env.GEMINI_API_KEY != '' && (github.event_name == 'workflow_dispatch' || github.event.schedule == '25 */3 * * *')
+      - name: Daily brief (first run after 06:00 Bangkok that finds no brief for today)
+        if: env.GEMINI_API_KEY != ''
         run: |
-          if [ "$(TZ=Asia/Bangkok date +%H)" -ge 6 ] && [ "$(TZ=Asia/Bangkok date +%H)" -lt 9 ] || [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+          today=$(TZ=Asia/Bangkok date +%F)
+          last=""
+          if gh release download snapshot-latest -p daily_brief.json -O /tmp/prev_brief.json 2>/dev/null; then
+            # generated_at is UTC; compare its Bangkok date with today
+            last=$(TZ=Asia/Bangkok date -d "$(jq -r '.generated_at // empty' /tmp/prev_brief.json)" +%F 2>/dev/null || true)
+          fi
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] || { [ "$last" != "$today" ] && [ "$(TZ=Asia/Bangkok date +%-H)" -ge 6 ]; }; then
             GEMINI_API_KEY=$(printf '%s' "$GEMINI_API_KEY" | tr -d '[:space:]') \
               uv run python scripts/daily_brief.py --provider gemini || echo "::warning::daily brief skipped"
+          else
+            echo "brief for $today already generated (last: ${last:-none}) or before 06:00"
           fi
       - name: Publish release asset
         run: |
@@ -46,3 +60,15 @@ jobs:
           files="data/snapshot.duckdb"
           [ -f data/daily_brief.json ] && files="$files data/daily_brief.json"
           gh release upload snapshot-latest $files --clobber
+      - name: Check the data is fresh
+        # after publishing, so a stale-but-newer snapshot still ships; the red run is the alert
+        run: |
+          uv run python -c "
+          from app.dashboard import meta, snapshot_age
+          from app.db import Snapshot
+          m = meta(Snapshot()); age = snapshot_age(m)['latest_reading_age_hours']
+          print('latest reading', m['latest_measured_at'], 'age', age, 'h')
+          if age is None or age > 6:
+              print(f'::error::latest reading is {age} h old (limit 6 h): the lakehouse or this export is behind')
+              raise SystemExit(1)
+          "
